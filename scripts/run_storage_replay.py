@@ -35,6 +35,7 @@ def run_case(binary, case):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", type=Path, required=True, help="built variant's patched source checkout")
+    parser.add_argument("--target-dir", type=Path, help="optional shared Cargo build cache")
     parser.add_argument("--out", type=Path, required=True, help="new results directory")
     args = parser.parse_args()
     if sys.platform not in ("darwin", "linux"):
@@ -46,14 +47,15 @@ def main():
         ["git", "diff", "--binary", "HEAD"], cwd=source
     ) != patch:
         parser.error("source must match the pinned base and cumulative 0004 patch")
-    target = source / "target"
+    target = args.target_dir.resolve() if args.target_dir else source / "target"
     command = ["cargo", "+1.90.0", "build", "--release", "--locked", "-p", "moq-transport", "--example", "storage_replay", "--target-dir", str(target)]
     subprocess.run(command, cwd=source, check=True)
     binary = target / "release/examples/storage_replay"
     args.out.mkdir(parents=True, exist_ok=False)
     metadata = {"base":base, "patch_sha256":hashlib.sha256(patch).hexdigest(),
                 "binary_sha256":hashlib.sha256(binary.read_bytes()).hexdigest(),
-                "platform":platform.platform(), "machine":platform.machine(),
+                "platform":platform.platform(), "machine":platform.machine(), "logical_cpus":os.cpu_count(),
+                "release_debug_override":os.environ.get("CARGO_PROFILE_RELEASE_DEBUG"),
                 "rustc":subprocess.check_output(["rustc", "+1.90.0", "--version"], text=True).strip(),
                 "repetitions":3, "shuffle_seed":4251}
     (args.out / "environment.json").write_text(json.dumps(metadata, indent=2) + "\n")

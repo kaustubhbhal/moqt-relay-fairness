@@ -1,0 +1,33 @@
+digraph Ownership {
+  graph [rankdir=LR bgcolor="white" fontname="Helvetica" nodesep=0.38 ranksep=0.70 pad=0.25 compound=true];
+  node [shape=box style="rounded,filled" fontname="Helvetica" fontsize=12 color="#446078" fillcolor="white" margin="0.15,0.10"];
+  edge [fontname="Helvetica" fontsize=10 color="#365266" arrowsize=0.7];
+  subgraph cluster_relay {
+    label="Relay process  •  included in relay RSS"; labelloc=t; labeljust=l; style="rounded"; color="#657A88"; penwidth=2;
+    subgraph cluster_sessions {
+      label="Downstream application state"; style="rounded,filled"; fillcolor="#EFF5FB"; color="#91ADC7";
+      a [shape=record label="{Session A  •  current|DRR credit + stream readiness|Subscription 1|<latest> Latest-cache allowance|<send> Forwarding task for group 42|FIN-ACK waiters hold stream handles}"];
+      b [shape=record label="{Session B  •  behind|Separate DRR credit + readiness|Subscription 1|<latest> Latest-cache allowance|<send> Outstanding task for group 41|Separate FIN-ACK waiters}"];
+    }
+    subgraph cluster_shared {
+      label="Shared application media  •  one track"; style="rounded,filled"; fillcolor="#EFF8F0"; color="#85A887";
+      cache [label="Track state\nlatest_subgroup_reader"];
+      now [shape=record label="{Group 42  •  current|Object states|Vec of Bytes chunks|128 KiB received}"];
+      old [shape=record label="{Group 41  •  older|Object states|Vec of Bytes chunks|256 KiB received}"];
+      cache -> now [label="owns reader"];
+    }
+    subgraph cluster_quic {
+      label="QUIC library  •  per connection"; style="rounded,filled"; fillcolor="#FFF4E4"; color="#B69463";
+      qa [label="Connection A\nStream send buffers\nUnsent + unacknowledged ranges"];
+      qb [label="Connection B\nSeparate stream send buffers\nSeparate ACK and retransmit state"];
+    }
+    a:latest -> cache; b:latest -> cache;
+    a:send -> now; b:send -> old [label="last reader"];
+    a -> qa [style=dashed label="stream handle"]; b -> qb [style=dashed];
+  }
+  subgraph cluster_os {
+    label="Kernel  •  outside process RSS"; style="rounded,filled"; fillcolor="#F4F3F7"; color="#AAA4B6";
+    sock [label="Endpoint UDP socket queues\nMultiple QUIC connections can share a socket"];
+  }
+  qa -> sock [style=dashed]; qb -> sock [style=dashed];
+}
