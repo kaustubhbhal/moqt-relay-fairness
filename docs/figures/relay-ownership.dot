@@ -6,14 +6,14 @@ digraph Ownership {
     label="Relay process  •  included in relay RSS"; labelloc=t; labeljust=l; style="rounded"; color="#657A88"; penwidth=2;
     subgraph cluster_sessions {
       label="Downstream application state"; style="rounded,filled"; fillcolor="#EFF5FB"; color="#91ADC7";
-      a [shape=record label="{Session A  •  current|DRR credit + stream readiness|Subscription 1|<latest> Latest-cache allowance|<send> Forwarding task for group 42|FIN-ACK waiters hold stream handles}"];
-      b [shape=record label="{Session B  •  behind|Separate DRR credit + readiness|Subscription 1|<latest> Latest-cache allowance|<send> Outstanding task for group 41|Separate FIN-ACK waiters}"];
+      a [shape=record label="Session A  •  current|DRR credit + stream readiness|Subscription 1|<latest> Track handle + cache allowance|<send> Forwarding task for group 42|FIN-ACK waiters hold stream handles"];
+      b [shape=record label="Session B  •  behind|Separate DRR credit + readiness|Subscription 1|<latest> Track handle + cache allowance|<send> Outstanding task for group 41|Separate FIN-ACK waiters"];
     }
     subgraph cluster_shared {
       label="Shared application media  •  one track"; style="rounded,filled"; fillcolor="#EFF8F0"; color="#85A887";
       cache [label="Track state\nlatest_subgroup_reader"];
-      now [shape=record label="{Group 42  •  current|Object states|Vec of Bytes chunks|128 KiB received}"];
-      old [shape=record label="{Group 41  •  older|Object states|Vec of Bytes chunks|256 KiB received}"];
+      now [shape=record label="Group 42  •  current|Object states|Vec of Bytes chunks|128 KiB received"];
+      old [shape=record label="Group 41  •  older|Object states|Vec of Bytes chunks|256 KiB received"];
       cache -> now [label="owns reader"];
     }
     subgraph cluster_quic {

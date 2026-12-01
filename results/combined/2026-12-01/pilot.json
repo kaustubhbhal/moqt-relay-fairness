@@ -1,0 +1,34 @@
+{
+  "type": "diagnostic excerpt transcribed from failed pilot logs",
+  "configuration": {
+    "scheduler": "fifo",
+    "application_mbps": 12,
+    "session_buffer_bytes": 16777216,
+    "global_buffer_bytes": 16777216,
+    "clients": 4,
+    "tracks": 4,
+    "duration_seconds": 15
+  },
+  "relay_error": "failed serving subscribe ... track=track-0 ... error=serve error: closed, code=6",
+  "subscriber_events": [
+    {
+      "type": "delivery_error",
+      "client": 0,
+      "track": "track-0",
+      "error": "data stream reset, code=1",
+      "timestamp_unix_us": 1796147777674163
+    },
+    {
+      "type": "client_error",
+      "client": 0,
+      "error": "serve error: cancelled: cancelled",
+      "timestamp_unix_us": 1796147777676839
+    }
+  ],
+  "other_clients_completed": [
+    1,
+    2,
+    3
+  ],
+  "outcome": "run_local exited with subscriber failure. Excluded from complete-run metrics."
+}

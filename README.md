@@ -1,5 +1,7 @@
 # MoQT relay fairness
 
+This branch measures shared media bytes inside the relay and tests Object-level admission alongside per-session DRR. The [final experiment guide](docs/final-experiments.md) explains the implementation, the fixed-memory and real-QUIC results, and how to reproduce them. The [ownership diagram](docs/relay-memory.md) shows what each connection can keep alive.
+
 For a detailed takeover guide, see the [team handoff](docs/team-handoff.md), including implementation details, reproducible experiments, known limitations, and the Report II feedback on architecture diagrams and real memory pressure.
 
 The current implementation adds **per-session DRR and fixed retained-payload budgets**. Start with [session isolation](docs/session-isolation.md) for the code scope, controlled comparisons, and reproduction commands. Earlier timeout/recovery results below remain historical supporting experiments.

@@ -25,3 +25,7 @@ The cap includes all outgoing UDP payload, including encrypted media, QUIC heade
 The timeout is a fixed forwarding-lifetime policy. It does not measure the source live edge and is not a strict memory limit. It also includes time waiting for the source to finish a subgroup: a three-second timeout is inappropriate for a source that deliberately keeps each subgroup open longer than three seconds. The experimental source closes a subgroup approximately every second.
 
 Expiry uses the existing subscription terminal path and stream-reset guards. It does not automatically reconnect the subscriber. Analysis must retain terminated clients with zero further delivered bytes through the planned end of the experiment and report termination separately from healthy-client performance.
+
+## Measured session isolation
+
+Apply `0004-measured-session-isolation.patch` alone to the pinned upstream revision. It includes DRR, group and Object admission modes, received-payload gauges, the control-status fix, and the finite storage replay. The [experiment guide](../docs/final-experiments.md) gives the build command, exact configurations and raw measurements.
