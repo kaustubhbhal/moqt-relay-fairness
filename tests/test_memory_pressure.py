@@ -1,0 +1,75 @@
+import json
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+from memory_pressure import summarize
+
+US = 1_000_000
+
+
+def frames(client, start_s, end_s, t0, track="video"):
+    """Fresh 30 fps pictures received 20 ms after publication."""
+    out, seq = [], int(start_s * 30)
+    while seq / 30 < end_s:
+        sent = t0 + round(seq / 30 * US)
+        out.append({"type": "object", "client": client, "track": track, "seq": seq, "bytes": 16666,
+                    "media_bytes": 900, "sent_unix_us": sent, "received_unix_us": sent + 20_000,
+                    "latency_ms": 20.0})
+        seq += 1
+    return out
+
+
+def write_jsonl(path, records, truncate=False):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    text = "".join(json.dumps(r) + "\n" for r in records)
+    if truncate:
+        text += '{"type": "object", "client": 1, "se'  # writer killed mid-line
+    path.write_text(text)
+
+
+class MemoryPressureAnalysisTests(unittest.TestCase):
+    def test_out_of_memory_relay_counts_silence_against_viewers(self):
+        t0 = 1_700_000_000 * US
+        with tempfile.TemporaryDirectory() as tmp:
+            run = Path(tmp)
+            config = {"clients": 2, "stall_clients": 1, "duration": 20, "stall_after": 3,
+                      "stall_for": 10, "stall_stagger": 5, "bitrate": 4_000_000, "fps": 30,
+                      "frame_subgroups": True, "tracks": 1}
+            write_jsonl(run / "relay/metadata.json", [])
+            (run / "relay/metadata.json").write_text(json.dumps(
+                {"configuration": config, "relay_policy_flags": []}))
+            write_jsonl(run / "relay/process.jsonl", [
+                {"timestamp_unix_us": t0 + s * US, "rss_bytes": (20 + 100 * s) * 2**20} for s in range(10)])
+            write_jsonl(run / "relay/metrics.jsonl", [{"time_unix": t0 / US + 1, "prometheus": "x 1\n"}])
+            write_jsonl(run / "relay/memory.jsonl", [
+                {"timestamp_unix_us": t0 + 9 * US, "rss_bytes": 920 * 2**20,
+                 "cgroup": {"limit_bytes": 2**30, "peak_bytes": 2**30, "events": {"oom_kill": 1}}}])
+            write_jsonl(run / "relay/worker.jsonl", [{"event": "child_exit", "returncode": -9}])
+            (run / "relay.failed.json").write_text(json.dumps({"error": "relay exited early: -9"}))
+            healthy = {"client": 0, "role": "subscriber", "cohort": "healthy", "duration": 20}
+            write_jsonl(run / "subscribers-0/stdout.jsonl",
+                        [{**healthy, "type": "ready", "timestamp_unix_us": t0}] + frames(0, 0, 10, t0))
+            stalled = {"client": 1, "role": "subscriber", "cohort": "stalled", "duration": 20}
+            write_jsonl(run / "subscribers-1/stdout.jsonl",
+                        [{**stalled, "type": "ready", "timestamp_unix_us": t0 + 5 * US},
+                         {"type": "stall_begin", "client": 1, "timestamp_unix_us": t0 + 8 * US}]
+                        + frames(1, 5, 8, t0), truncate=True)
+            summary = summarize(run)
+        self.assertEqual(summary["relay"], "stock")
+        self.assertIn("relay exited early: -9", summary["failure"])
+        self.assertEqual(summary["relay_exit"], -9)
+        self.assertEqual((summary["memory_limit_mib"], summary["oom_kills"]), (1024, 1))
+        self.assertAlmostEqual(summary["peak_rss_mib"], 920)
+        # The healthy viewer's planned window runs to 20 s, so 10 s of silence counts.
+        self.assertGreater(summary["healthy_max_gap_ms"], 9_900)
+        self.assertLess(summary["healthy_min_fresh_fps"], 16)
+        self.assertEqual(summary["stalled_recovered"], 0)
+        # 128 pictures of 16,666 bytes per stalled subscription.
+        self.assertAlmostEqual(summary["stock_pinned_payload_bound_mib"], 128 * 16666 / 2**20)
+
+
+if __name__ == "__main__":
+    unittest.main()
