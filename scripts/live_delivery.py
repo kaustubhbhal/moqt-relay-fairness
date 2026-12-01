@@ -36,11 +36,20 @@ def track_result(objects, segments, resume):
             if 0 <= e["latency_ms"] <= FRESH_MS:
                 frames.append(e)
     gaps, ages, counts, response = [], [], [], None
+    fresh_display_us = 0
     for left, right in segments:
         if right <= left:
             raise ValueError("empty measurement interval")
         accepted = [e for e in frames if left <= e["received_unix_us"] < right
                     and (left != resume or e["sent_unix_us"] >= resume)]
+        # The last rendered picture ages between arrivals. Measure how long
+        # a newly received fresh frame can actually keep a display within 150 ms.
+        covered_until = left
+        for frame in accepted:
+            available = max(frame["received_unix_us"], covered_until)
+            expires = min(right, frame["sent_unix_us"] + FRESH_MS * 1000)
+            fresh_display_us += max(0, expires - available)
+            covered_until = max(covered_until, expires)
         times = [left, *(e["received_unix_us"] for e in accepted), right]
         gaps.extend((b-a)/1000 for a, b in zip(times, times[1:]))
         ages.extend(e["latency_ms"] for e in accepted)
@@ -50,6 +59,7 @@ def track_result(objects, segments, resume):
     seconds = sum(b-a for a,b in segments)/1e6
     fps = sum(counts)/seconds
     return {"active_seconds":seconds, "fresh_frames":sum(counts), "fresh_fps":fps,
+            "active_time_with_frame_within_150ms":fresh_display_us/(seconds*1e6),
             "max_gap_ms":max(gaps), "p99_fresh_frame_age_ms":percentile(ages,.99),
             "post_resume_ms":response, "passes":fps >= MIN_FPS and max(gaps) <= MAX_GAP_MS
             and (resume is None or response is not None)}
@@ -117,7 +127,7 @@ def main():
             "--tracks","4","--extra-track-clients","1","--stall-after","4","--stall-for","2",
             "--stall-clients",str(stalled),"--application-mbps","12","--scheduler","drr",
             "--global-reservation","object","--global-buffer-bytes","16777216","--session-buffer-bytes","16777216",
-            "--max-group-bytes",str(32768 if group==1 else 524288),"--group-frames",str(group),
+            "--max-group-bytes",str(32768 if group==1 or run["case"].startswith("subgroups-") else 524288),"--group-frames",str(group),
             "--frame-file",str(fixture),"--delivery-timeout-ms","150","--allow-subgroup-reset",
             "--allow-policy-termination","--receive-window","262144","--stream-receive-window","65536",
             "--max-uni-streams","64","--relay-binary",build["binary"],"--load-binary",build["client_binary"],

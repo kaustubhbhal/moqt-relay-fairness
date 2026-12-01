@@ -12,6 +12,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("matrix", type=Path)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--include-failed", action="store_true",
+                        help="archive finished failures with original status and diagnostics")
     args = parser.parse_args()
     schedule = json.loads((args.matrix / "schedule.json").read_text())
     # Original matrices store directory records. Isolation matrices store
@@ -23,7 +25,7 @@ def main():
     # Validate every run before creating an archive that could look complete.
     for run in runs:
         manifest = json.loads((args.matrix / run / "manifest.json").read_text())
-        if manifest["status"] != "complete":
+        if manifest["status"] != "complete" and not (args.include_failed and manifest["status"] == "failed"):
             raise ValueError(f"unfinished/failed run: {run}")
     args.out.mkdir(parents=True, exist_ok=False)
     shutil.copy2(args.matrix / "schedule.json", args.out)
