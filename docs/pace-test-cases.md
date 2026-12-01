@@ -24,6 +24,8 @@ Use eight viewers for 60 seconds, give the relay plenty of memory and leave the 
 
 ## Choose the workload for the larger memory test
 
+> **Use staggered stalls for GiB scale.** Stock pins at most 128 subgroups per stalled subscription, and viewers that pause together share them, so the pauses below plateau far under 1 GiB. Viewers that stall a few seconds apart pin separate media. [Making the relay run out of memory](relay-out-of-memory.md) gives the measured growth rate, the `--stall-stagger` workload and `scripts/submit_memory_pair.sh` for the memory-limit comparison.
+
 Reuse the stock result from **Four tracks / four viewers pause**. Record peak relay RAM (RSS) and, if available, peak unique media bytes retained. If more scale is needed and the link and generators have room, try eight published tracks, then sixteen. Keep the eight viewers, ten-second pause and 60-second duration fixed. Viewers 0–3 subscribe to every published track, and viewers 4–7 stay on track 0. These optional sizing runs are separate from the 12 comparisons.
 
 Select one measured workload in the workbook. Use the first feasible one near 1 GiB of measured memory, or the largest feasible one if the measurements plateau below that. Report which counter reached the observed peak. At 16 tracks, a ten-second pause spans only about 76 MiB of newly published media. A 1 GiB RSS measurement alone cannot tell us how much of it was retained video.

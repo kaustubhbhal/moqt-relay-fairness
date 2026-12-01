@@ -1,5 +1,7 @@
 # MoQT relay fairness
 
+[Making the relay run out of memory](docs/relay-out-of-memory.md) answers the Report II request for a real memory bottleneck: viewers that stop reading at different times grew the stock relay by about 52 MiB each, to 2.1 GiB with 40 of them, while our relay served the same viewers at 227 MiB with under 2 MiB of stored media. The PACE comparison under an enforced memory limit is ready to submit.
+
 The [live delivery results](docs/live-under-overload.md) show how the latest-subgroup policy kept every tested viewer receiving verified current video under overload, including a viewer on a 2 Mbit/s link. The guide includes the source packaging requirement, failed controls, and reproduction commands.
 
 This branch measures shared media bytes inside the relay and tests Object-level admission alongside per-session DRR. The [final experiment guide](docs/final-experiments.md) explains the implementation, the fixed-memory and real-QUIC results, and how to reproduce them. The [ownership diagram](docs/relay-memory.md) shows what each connection can keep alive.
