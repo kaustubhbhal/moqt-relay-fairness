@@ -150,6 +150,8 @@ The memory and earlier recovery experiments use a 64 KiB connection receive wind
 
 During initial setup, overlapping subgroup arrivals caused paused clients to fail on resume with `ServeError::Cancel`. Source inspection pointed to receiver-cache ownership: a later subgroup could replace an older reader while its writer was still live. Limiting incoming streams to one avoided the observed failure. We did not establish a general fix for overlapping-group pause recovery. The 64-stream bandwidth runs show normal multi-stream delivery works in that no-pause workload; they do not close the paused-receiver issue.
 
+The current cumulative 0005 patch fixes the receiver-cache cancellation path: abandoning an old subgroup no longer removes the subscription. Rebuild the matching client to pick it up; the one-stream controls and archived runs are unchanged. The cache regression tests do not replace a paused multi-stream measurement on ICE/PACE.
+
 ## 5. The experiments we completed and why
 
 There are **135 accepted runs across four separate studies**: 20 unchanged-relay baseline runs, 20 capped-timeout runs, 75 recovery runs, and 20 isolation runs. This total describes work completed, not 135 repetitions of one hypothesis. Each study has different policies, windows, or load settings.
@@ -455,7 +457,7 @@ Do not fabricate a stacked RSS breakdown by subtracting reservation counters fro
 6. **Scope is restricted.** Unsupported request/delivery paths are rejected, and relay hierarchies are not evaluated. Upstream sharing preservation remains unproven.
 7. **No total-memory defense.** Metadata, many small Objects, QUIC buffering, metrics state, and other allocations are outside the payload caps. We have not tested an adversarial publisher or unlimited subscription churn.
 8. **Limited realism and scale.** All accepted performance results are short loopback runs on one Mac. We have no real loss, RTT, asymmetric-link, delayed-ACK, sustained multi-minute pressure, or encoded-video experiment.
-9. **Paused receive concurrency is constrained.** The earlier overlapping-subgroup recovery failure needs a focused regression/fix before relying on many simultaneously arriving streams during stalls.
+9. **Paused receive concurrency is constrained.** 0005 now handles stale receive subgroups without ending the subscription; measure paused multi-stream behavior on ICE/PACE before treating that case as validated.
 10. **Efficiency is not established at high concurrency.** The shared scheduler mutex and request scans may matter; no large-client CPU-overhead curve exists. BBR and loopback transport behavior are also part of the experimental context.
 11. **No general policy tuning result.** We have not selected an optimal quantum, subgroup ceiling, session budget, or global limit. The current values make controlled experiments possible; they are not deployment recommendations.
 12. **The diagrams and memory-pressure evidence need substantial work.** This is explicitly required by the new instructor feedback, not an optional polish task.
