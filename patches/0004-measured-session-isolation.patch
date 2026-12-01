@@ -1426,6 +1426,195 @@ index 0000000..6240d0d
 +        ));
 +    }
 +}
+diff --git a/moq-transport/examples/storage_replay.rs b/moq-transport/examples/storage_replay.rs
+new file mode 100644
+index 0000000..9870074
+--- /dev/null
++++ b/moq-transport/examples/storage_replay.rs
+@@ -0,0 +1,183 @@
++// SPDX-License-Identifier: MIT OR Apache-2.0
++//! Finite in-process replay of the subgroup store and its real admission paths.
++use bytes::Bytes;
++use moq_transport::{
++    coding::TrackNamespace,
++    serve::{
++        BudgetLease, ByteBudget, ReservationMode, ServeError, StoredPayload, SubgroupInfo,
++        SubgroupReader, Track,
++    },
++};
++use serde_json::json;
++use std::{collections::VecDeque, sync::Arc};
++
++const KIB: usize = 1024;
++const MIB: usize = KIB * KIB;
++const MAX_GROUP: usize = 512 * KIB;
++const PAIRS: usize = 128;
++const EPOCHS: usize = 24;
++const HOLD_EPOCHS: usize = 8;
++
++struct DelayedReader {
++    budget: ByteBudget,
++    cache_slot: Option<BudgetLease>,
++    pending: VecDeque<(usize, SubgroupReader, BudgetLease)>,
++    groups_read: usize,
++}
++
++impl DelayedReader {
++    fn new(limit: usize) -> Self {
++        let budget = ByteBudget::new(limit);
++        let cache_slot = Some(budget.try_reserve(MAX_GROUP).unwrap());
++        Self {
++            budget,
++            cache_slot,
++            pending: VecDeque::new(),
++            groups_read: 0,
++        }
++    }
++
++    fn observe(&mut self, epoch: usize, group: &SubgroupReader) {
++        if self.cache_slot.is_none() {
++            return;
++        }
++        match self.budget.try_reserve(MAX_GROUP) {
++            Ok(lease) => self.pending.push_back((epoch, group.clone(), lease)),
++            Err(ServeError::Size) => {
++                // Mirror the relay's fixed-cap action for this subscription.
++                self.pending.clear();
++                self.cache_slot.take();
++            }
++            Err(error) => panic!("unexpected admission error {error:?}"),
++        }
++    }
++
++    async fn deliver_through(&mut self, epoch: usize) {
++        while self
++            .pending
++            .front()
++            .is_some_and(|entry| entry.0 + HOLD_EPOCHS <= epoch)
++        {
++            let (_, mut group, _lease) = self.pending.pop_front().unwrap();
++            assert!(group.read_next().await.unwrap().is_some());
++            self.groups_read += 1;
++        }
++    }
++}
++
++#[tokio::main(flavor = "current_thread")]
++async fn main() {
++    let args: Vec<_> = std::env::args().skip(1).collect();
++    assert_eq!(
++        args.len(),
++        4,
++        "storage_replay group|object 64|128 shared|distinct unlimited|bounded"
++    );
++    let mode = match args[0].as_str() {
++        "group" => ReservationMode::Group,
++        "object" => ReservationMode::Object,
++        _ => panic!("invalid mode"),
++    };
++    let cap_mib = match args[1].as_str() {
++        "64" => 64,
++        "128" => 128,
++        _ => panic!("invalid capacity"),
++    };
++    let tracks = match args[2].as_str() {
++        "shared" => 1,
++        "distinct" => PAIRS,
++        _ => panic!("invalid layout"),
++    };
++    let session_limit = match args[3].as_str() {
++        "unlimited" => 0,
++        "bounded" => 2 * MIB,
++        _ => panic!("invalid bound"),
++    };
++    let global = ByteBudget::new(cap_mib * MIB);
++    let stored = StoredPayload::default();
++    let sources: Vec<_> = (0..tracks)
++        .map(|i| {
++            Arc::new(Track::new(
++                TrackNamespace::from_utf8_path("replay"),
++                format!("media-{i}"),
++            ))
++        })
++        .collect();
++    let mut latest = vec![None; tracks];
++    let mut delayed: Vec<_> = (0..PAIRS)
++        .map(|_| DelayedReader::new(session_limit))
++        .collect();
++    let mut groups_admitted = 0;
++    let mut prompt_reads = 0;
++    let mut prompt_bytes = 0;
++    let mut offered_bytes = 0;
++    let mut timeline = Vec::new();
++    for epoch in 0..EPOCHS {
++        for client in &mut delayed {
++            client.deliver_through(epoch).await;
++        }
++        for offset in 0..tracks {
++            let track = (epoch + offset) % tracks;
++            let size = [64, 128, 256, 64][(epoch + track) % 4] * KIB;
++            let fanout = PAIRS / tracks;
++            offered_bytes += size * fanout;
++            latest[track].take();
++            let (mut writer, reader) = SubgroupInfo {
++                track: sources[track].clone(),
++                group_id: epoch as u64,
++                subgroup_id: 0,
++                priority: 0,
++            }
++            .produce();
++            let admission = writer
++                .configure_storage(MAX_GROUP, Some(global.clone()), mode, Some(stored.clone()))
++                .and_then(|()| writer.create(size, None));
++            let mut object = match admission {
++                Ok(object) => object,
++                Err(ServeError::Size) => continue,
++                Err(error) => panic!("unexpected store error {error:?}"),
++            };
++            let marker = (epoch + track + 1) as u8;
++            object.write(Bytes::from(vec![marker; size])).unwrap();
++            drop((object, writer));
++            groups_admitted += 1;
++            for pair in (track..PAIRS).step_by(tracks) {
++                let mut prompt = reader.clone();
++                let data = prompt.read_next().await.unwrap().unwrap();
++                assert_eq!(
++                    (data.len(), data[0], data[size - 1]),
++                    (size, marker, marker)
++                );
++                prompt_bytes += size;
++                prompt_reads += 1;
++                delayed[pair].observe(epoch, &reader);
++            }
++            latest[track] = Some(reader);
++        }
++        timeline.push(json!({"epoch":epoch, "reserved_bytes":global.current(), "stored_bytes":stored.snapshot().0, "global_rejections":global.rejections(), "prompt_reads":prompt_reads}));
++    }
++    for client in &mut delayed {
++        client.deliver_through(EPOCHS + HOLD_EPOCHS).await;
++    }
++    let closed = delayed.iter().filter(|r| r.cache_slot.is_none()).count();
++    let delayed_reads: usize = delayed.iter().map(|r| r.groups_read).sum();
++    let max_session = delayed.iter().map(|r| r.budget.peak()).max().unwrap();
++    drop((latest, delayed));
++    assert_eq!(global.current(), 0);
++    assert_eq!(stored.snapshot().0, 0);
++    assert!(stored.snapshot().1 <= global.peak() && global.peak() <= cap_mib * MIB);
++    assert_eq!(groups_admitted + global.rejections(), EPOCHS * tracks);
++    println!(
++        "{}",
++        json!({
++            "mode": args[0], "cap_mib": cap_mib, "layout": args[2], "session_policy":args[3],
++            "tracks": tracks, "prompt_readers":PAIRS, "delayed_readers":PAIRS, "epochs":EPOCHS,
++            "groups_admitted":groups_admitted, "global_rejections":global.rejections(), "groups_offered":EPOCHS*tracks,
++            "prompt_reads":prompt_reads, "prompt_opportunities":EPOCHS*PAIRS,
++            "prompt_bytes":prompt_bytes, "prompt_offered_bytes":offered_bytes,
++            "delayed_reads_including_drain":delayed_reads, "terminated_delayed_readers":closed,
++            "peak_session_reserved_bytes":max_session, "peak_reserved_bytes":global.peak(), "peak_stored_bytes":stored.snapshot().1,
++            "timeline":timeline
++        })
++    );
++}
 diff --git a/moq-transport/src/serve/budget.rs b/moq-transport/src/serve/budget.rs
 new file mode 100644
 index 0000000..c251bdf

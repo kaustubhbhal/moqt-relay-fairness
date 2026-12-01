@@ -144,7 +144,7 @@ def summarize_run(directory, warmup=3):
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--analyze", nargs="*", type=Path)
-    p.add_argument("--suite", choices=["bandwidth", "memory"], default="bandwidth")
+    p.add_argument("--suite", choices=["bandwidth", "memory", "combined"], default="bandwidth")
     p.add_argument("--relay-binary", type=Path)
     p.add_argument("--load-binary", type=Path)
     p.add_argument("--variant-build-manifest", type=Path)
@@ -179,7 +179,8 @@ def main():
     if args.repeats < 1 or not 0 <= args.warmup < args.duration:
         p.error("positive repeats and warmup below duration required")
     args.out.mkdir(parents=True, exist_ok=False)
-    bandwidth = args.suite == "bandwidth"
+    combined = args.suite == "combined"
+    bandwidth = args.suite in ("bandwidth", "combined")
     tracks = args.tracks if args.tracks is not None else (4 if bandwidth else 1)
     extra = args.extra_track_clients if args.extra_track_clients is not None else (1 if bandwidth else 0)
     stalls = args.stall_clients if args.stall_clients is not None else (0 if bandwidth else 1)
@@ -187,7 +188,7 @@ def main():
     receive = args.receive_window if args.receive_window is not None else (8_388_608 if bandwidth else 65_536)
     stream_receive = args.stream_receive_window if args.stream_receive_window is not None else (2_097_152 if bandwidth else 32_768)
     streams = args.max_uni_streams if args.max_uni_streams is not None else (64 if bandwidth else 1)
-    policies = ["baseline", "drr"] if bandwidth else ["baseline", "bounded"]
+    policies = (["fifo", "drr"] if combined else ["baseline", "drr"]) if bandwidth else ["baseline", "bounded"]
     rng = random.Random(args.seed)
     schedule = []
     for rep in range(1, args.repeats + 1):
@@ -208,9 +209,11 @@ def main():
                "--receive-window", str(receive), "--stream-receive-window", str(stream_receive),
                "--max-uni-streams", str(streams), "--application-mbps", str(app_rate),
                "--scheduler", "drr" if policy == "drr" else "fifo",
-               "--session-buffer-bytes", str(args.session_buffer_bytes if policy == "bounded" else 0),
-               "--global-buffer-bytes", str(args.global_buffer_bytes if not bandwidth else 0),
+               "--session-buffer-bytes", str(args.session_buffer_bytes if policy == "bounded" or combined else 0),
+               "--global-buffer-bytes", str(args.global_buffer_bytes if not bandwidth or combined else 0),
                "--max-group-bytes", str(args.max_group_bytes), "--allow-policy-termination"]
+        if combined:
+            cmd += ["--global-reservation", "object"]
         for name in ("variant_build_manifest", "track_bitrates", "track_priorities"):
             if getattr(args, name):
                 cmd += ["--" + name.replace("_", "-"), str(getattr(args, name))]
