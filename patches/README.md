@@ -33,3 +33,15 @@ Apply `0004-measured-session-isolation.patch` alone to the pinned upstream revis
 ## Live forwarding
 
 Use cumulative `0005-live-group-admission.patch` on the pinned upstream revision to enable opt-in newest-subgroup admission. The [live delivery guide](../docs/live-under-overload.md) covers the policy, workload and source layout required for the measured result.
+
+The 0005 client treats a receive writer losing its cached subgroup reader as
+local to that stream. An older subgroup can be superseded while its task is
+still active, or arrive after the cache has moved past it. Neither case should
+tear down the subscription. Changes to cache ordering, budget enforcement, and
+the one-stream controls used by older experiments are out of scope.
+
+Build the relay and matching fixed client with
+`python3 scripts/build_variant.py --patch patches/0005-live-group-admission.patch --build-client`.
+Keep archived results pinned to their recorded patch/build hashes. For the
+pre-fix 0005 patch, use commit `21a42d846de12efe2660b1437caefaadb62bc1ed`
+(patch SHA-256 `10e32ac178f388cb3e032f807e855960f5740efbce670335a196520ba2fee730`).
