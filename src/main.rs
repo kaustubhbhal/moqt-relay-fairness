@@ -94,6 +94,11 @@ struct SubscribeArgs {
     stall_after: f64,
     #[arg(long, default_value_t = 3.0)]
     stall_for: f64,
+    /// Stalled client N (global ID) connects N times this many seconds late.
+    /// Its stall then follows --stall-after/--stall-for from its own ready
+    /// time, so each paused viewer stops at a different point in the stream.
+    #[arg(long, default_value_t = 0.0)]
+    stall_stagger: f64,
     #[arg(long, default_value_t = 65536)]
     receive_window: u64,
     #[arg(long, default_value_t = 32768)]
@@ -130,6 +135,14 @@ fn duration(value: f64) -> Result<Duration> {
         "duration must be finite and nonnegative"
     );
     Duration::try_from_secs_f64(value).context("invalid duration")
+}
+/// Viewers that stop reading at the same moment pin the same subgroups in the
+/// relay. Spreading their joins lets each one pin a separate window.
+fn join_delay(stalled: bool, client: usize, stagger: f64) -> Result<Duration> {
+    if !stalled {
+        return Ok(Duration::ZERO);
+    }
+    duration(stagger * client as f64)
 }
 impl Common {
     fn load_frames(&mut self) -> Result<()> {
@@ -445,6 +458,12 @@ async fn receive(
     }
 }
 async fn subscriber(mut args: SubscribeArgs, index: usize) -> Result<()> {
+    time::sleep(join_delay(
+        index < args.stall_clients,
+        args.client_offset + index,
+        args.stall_stagger,
+    )?)
+    .await;
     if args.alternate_client == Some(args.client_offset + index) {
         args.common.relay = args
             .alternate_relay
@@ -505,7 +524,7 @@ async fn subscriber(mut args: SubscribeArgs, index: usize) -> Result<()> {
     let connection_id = connection.stable_id();
     let subscription_id = subscription.id;
     emit(
-        json!({"type":"ready","role":"subscriber","client":client,"cohort":cohort,"timestamp_unix_us":unix_us()?,"duration":args.common.duration,"stall_after":args.stall_after,"stall_for":args.stall_for,"receive_window":args.receive_window,"stream_receive_window":args.stream_receive_window,"max_uni_streams":args.max_uni_streams,"connection_id":connection_id,"subscription_id":subscription_id,"delivery_timeout_ms":args.delivery_timeout_ms}),
+        json!({"type":"ready","role":"subscriber","client":client,"cohort":cohort,"timestamp_unix_us":unix_us()?,"duration":args.common.duration,"stall_after":args.stall_after,"stall_for":args.stall_for,"stall_stagger":args.stall_stagger,"receive_window":args.receive_window,"stream_receive_window":args.stream_receive_window,"max_uni_streams":args.max_uni_streams,"connection_id":connection_id,"subscription_id":subscription_id,"delivery_timeout_ms":args.delivery_timeout_ms}),
     )?;
     stats(&connection, client, cohort, "ready")?;
     let drive = async {
@@ -670,7 +689,7 @@ async fn subscriber_multitrack(args: SubscribeArgs, index: usize) -> Result<()> 
     emit(
         json!({"type":"ready","role":"subscriber","client":client,"cohort":cohort,
         "timestamp_unix_us":unix_us()?,"duration":args.common.duration,"stall_after":args.stall_after,
-        "stall_for":args.stall_for,"receive_window":args.receive_window,"stream_receive_window":args.stream_receive_window,
+        "stall_for":args.stall_for,"stall_stagger":args.stall_stagger,"receive_window":args.receive_window,"stream_receive_window":args.stream_receive_window,
         "max_uni_streams":args.max_uni_streams,"connection_id":connection_id,"subscription_id":ids[0],
         "subscription_ids":ids,"tracks":count,"delivery_timeout_ms":args.delivery_timeout_ms}),
     )?;
@@ -856,6 +875,7 @@ async fn main() -> Result<()> {
             duration(args.common.duration)?;
             duration(args.stall_after)?;
             duration(args.stall_for)?;
+            duration(args.stall_stagger)?;
             let mut tasks = FuturesUnordered::new();
             for index in 0..args.clients {
                 let a = args.clone();
@@ -885,6 +905,19 @@ mod tests {
         assert_eq!(requested_tracks(4, 1, 0), 4);
         assert_eq!(requested_tracks(4, 1, 1), 1);
         assert_eq!(requested_tracks(4, 1, 8), 1);
+    }
+
+    #[test]
+    fn only_stalled_viewers_join_late_by_global_id() {
+        assert_eq!(join_delay(false, 7, 4.5).unwrap(), Duration::ZERO);
+        assert_eq!(join_delay(true, 0, 4.5).unwrap(), Duration::ZERO);
+        assert_eq!(
+            join_delay(true, 3, 4.5).unwrap(),
+            Duration::from_secs_f64(13.5)
+        );
+        assert_eq!(join_delay(true, 3, 0.0).unwrap(), Duration::ZERO);
+        assert!(join_delay(true, 1, -1.0).is_err());
+        assert!(join_delay(true, 1, f64::NAN).is_err());
     }
 
     #[cfg(feature = "live-resync")]

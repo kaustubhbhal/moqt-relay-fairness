@@ -33,6 +33,81 @@ def inspect_command(command):
         return {"command": command, "error": str(exc)}
 
 
+def _read(path):
+    try:
+        return path.read_text().strip()
+    except OSError:
+        return None
+
+
+def _integer(text):
+    return int(text) if text is not None and text.lstrip("-").isdigit() else None
+
+
+def _pairs(text):
+    return {k: int(v) for k, v in (line.split()[:2] for line in (text or "").splitlines()
+                                   if len(line.split()) >= 2) if v.lstrip("-").isdigit()}
+
+
+def cgroup_memory(pid="self", proc=Path("/proc"), root=Path("/sys/fs/cgroup")):
+    """Memory-controller state of a process's cgroup, or None where unavailable.
+
+    Slurm may enforce --mem on the job, step or task cgroup, so the effective
+    limit is the smallest finite one on the path up to the hierarchy root.
+    Sampling runs inside the worker's health check, so an unexpected file
+    format is recorded rather than allowed to end the experiment.
+    """
+    try:
+        return _cgroup_memory(pid, proc, root)
+    except (ValueError, IndexError) as exc:
+        return {"error": f"unreadable cgroup memory state: {exc}"}
+
+
+def _cgroup_memory(pid, proc, root):
+    lines = (_read(proc / str(pid) / "cgroup") or "").splitlines()
+    unified = next((line.split(":", 2)[2] for line in lines if line.startswith("0::")), None)
+    legacy = next((line.split(":", 2)[2] for line in lines
+                   if "memory" in line.split(":", 2)[1].split(",")), None) if lines else None
+    if legacy is not None:
+        base, limit_file, files = root / "memory", "memory.limit_in_bytes", {
+            "current_bytes": "memory.usage_in_bytes", "peak_bytes": "memory.max_usage_in_bytes",
+            "failcnt": "memory.failcnt"}
+        relative = legacy
+    elif unified is not None:
+        base, limit_file, files = root, "memory.max", {
+            "current_bytes": "memory.current", "peak_bytes": "memory.peak"}
+        relative = unified
+    else:
+        return None
+    leaf = base / relative.lstrip("/")
+    limit, limit_path, directory = None, None, leaf
+    while True:
+        value = _integer(_read(directory / limit_file))
+        # cgroup v1 reports "no limit" as a huge page-aligned number.
+        if value is not None and value < 2**62 and (limit is None or value < limit):
+            limit, limit_path = value, directory
+        if directory == base or directory.parent == directory:
+            break
+        directory = directory.parent
+    state = {"version": 1 if legacy is not None else 2, "path": relative,
+             "limit_bytes": limit, "limit_path": str(limit_path) if limit_path else None,
+             **{key: _integer(_read(leaf / name)) for key, name in files.items()}}
+    if legacy is not None:
+        state["events"] = _pairs(_read(leaf / "memory.oom_control"))
+    else:
+        state["events"] = _pairs(_read(leaf / "memory.events"))
+        if limit_path is not None:
+            state["limit_events"] = _pairs(_read(limit_path / "memory.events"))
+        pressure = {}
+        for line in (_read(leaf / "memory.pressure") or "").splitlines():
+            kind, *fields = line.split()
+            pressure[kind] = {k: float(v) for k, v in (f.split("=") for f in fields)}
+        state["pressure"] = pressure
+        stat = _pairs(_read(leaf / "memory.stat"))
+        state["stat"] = {k: stat[k] for k in ("anon", "file", "kernel", "sock", "slab") if k in stat}
+    return state
+
+
 POLICY_OPTIONS = {
     "MOQT_APPLICATION_MBPS": ("application_mbps", "--application-mbps", float),
     "MOQT_SCHEDULER": ("scheduler", "--scheduler", str),
@@ -176,6 +251,11 @@ class Worker:
         if self.stalled and not (
                 0 <= self.stall_after < self.stall_after + self.stall_for < self.duration):
             raise ValueError("A positive stall must finish before the run ends")
+        self.stall_stagger = float(os.environ.get("MOQT_STALL_STAGGER", "0"))
+        if not (math.isfinite(self.stall_stagger) and 0 <= self.stall_stagger < 600):
+            raise ValueError("MOQT_STALL_STAGGER must be in [0, 600) seconds")
+        # Stalled client N joins N * stagger late, so the last one finishes this much later.
+        self.join_span = self.stall_stagger * max(self.stalled - 1, 0)
         self.binaries = binary_configuration(self.root, os.environ)
         self.options, self.relay_flags = experiment_options(os.environ, self.clients)
         self.environment = {
@@ -185,8 +265,10 @@ class Worker:
         if int(self.environment["TOKIO_WORKER_THREADS"]) < 1:
             raise ValueError("TOKIO_WORKER_THREADS must be positive")
         self.startup_timeout = 90
-        self.deadline = time.monotonic() + self.duration + 2 * self.startup_timeout + 60
+        self.deadline = (time.monotonic() + self.duration + self.join_span
+                         + 2 * self.startup_timeout + 60)
         self.child = None
+        self.exit_recorded = False
         self.handles = []
         self.local = Path(tempfile.mkdtemp(
             prefix=f"moqt-{os.environ['SLURM_JOB_ID']}-{self.rank}-",
@@ -195,6 +277,9 @@ class Worker:
         self.output.mkdir()
         self.events = (self.local / "worker.jsonl").open("w", buffering=1)
         self.samples = (self.local / "process.jsonl").open("w", buffering=1)
+        # Written straight to shared storage: an out-of-memory kill of the whole
+        # step would lose node-local files before cleanup can copy them.
+        self.memory = (self.output / "memory.jsonl").open("w", buffering=1)
         self.last_sample = 0.0
         self.http = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
@@ -208,7 +293,16 @@ class Worker:
             sample = sample_process(self.child, self.role)
             if sample is not None:
                 self.samples.write(json.dumps(sample) + "\n")
+            self.memory.write(json.dumps({
+                "timestamp_unix_us": time.time_ns() // 1000,
+                "rss_bytes": sample["rss_bytes"] if sample else None,
+                "cgroup": cgroup_memory(self.child.pid) or cgroup_memory()}) + "\n")
             self.last_sample = now
+        if self.child is not None and self.child.poll() is not None and not self.exit_recorded:
+            # Record how the child ended (a negative code is the signal, e.g. -9 for an
+            # out-of-memory kill) with the cgroup's OOM counters at that moment.
+            self.exit_recorded = True
+            self.event("child_exit", returncode=self.child.returncode, cgroup=cgroup_memory())
         failed = sorted(self.run.glob("*.failed.json"))
         if failed:
             raise RuntimeError(f"Another role failed: {failed[0].name}")
@@ -251,7 +345,9 @@ class Worker:
                       if key.startswith("SLURM_")},
             "configuration": {"clients": self.clients, "stall_clients": self.stalled,
                               "duration": self.duration, "stall_after": self.stall_after,
-                              "stall_for": self.stall_for, **self.options},
+                              "stall_for": self.stall_for, "stall_stagger": self.stall_stagger,
+                              **self.options},
+            "cgroup_memory": cgroup_memory(),
             "binaries": self.binaries, "relay_policy_flags": self.relay_flags,
             "cpu": inspect_command(["lscpu"]),
             "memory": inspect_command(["free", "-b"]),
@@ -303,7 +399,7 @@ class Worker:
 
     def publisher(self):
         self.wait_marker("relay.ready")
-        command = self.common("publish", self.duration + self.startup_timeout + 30)
+        command = self.common("publish", self.duration + self.join_span + self.startup_timeout + 30)
         if self.options["frame_subgroups"]:
             command.append("--frame-subgroups")
         for name in ("bitrate", "fps", "group_frames"):
@@ -338,6 +434,8 @@ class Worker:
             "--clients", str(count), "--client-offset", str(offset),
             "--stall-clients", str(stalled), "--stall-after", f"{self.stall_after:g}",
             "--stall-for", f"{self.stall_for:g}"]
+        if self.stall_stagger:
+            command += ["--stall-stagger", f"{self.stall_stagger:g}"]
         for name in ("receive_window", "stream_receive_window", "max_uni_streams"):
             command += ["--" + name.replace("_", "-"), str(self.options[name])]
         if self.options["tracks"] != 1 or self.options["extra_track_clients"]:
@@ -399,6 +497,7 @@ class Worker:
             handle.close()
         self.events.close()
         self.samples.close()
+        self.memory.close()
         shutil.copytree(self.local, self.output, dirs_exist_ok=True)
         # Leave the temporary directory if copying fails, for manual diagnosis.
         shutil.rmtree(self.local)
