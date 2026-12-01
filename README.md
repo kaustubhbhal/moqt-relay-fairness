@@ -1,5 +1,7 @@
 # MoQT relay fairness
 
+For a detailed takeover guide, see the [team handoff](docs/team-handoff.md), including implementation details, reproducible experiments, known limitations, and the Report II feedback on architecture diagrams and real memory pressure.
+
 The current implementation adds **per-session DRR and fixed retained-payload budgets**. Start with [session isolation](docs/session-isolation.md) for the code scope, controlled comparisons, and reproduction commands. Earlier timeout/recovery results below remain historical supporting experiments.
 
 CS 4251 Group 16's experiment setup for studying how stalled subscribers affect a Media over QUIC relay.
