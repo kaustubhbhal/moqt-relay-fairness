@@ -1,6 +1,6 @@
 # Running the testbed on PACE ICE
 
-These instructions prepare a four-node experiment on Georgia Tech's ICE cluster. **No ICE run has been completed or claimed by this repository's setup work.** Bash syntax and local four-process integration tests of the Python workers passed. The launcher supports either the default stock binaries or explicitly selected patched binaries, with their hashes checked against a supplied build manifest. Cluster access, installed software, allocation limits, and communication between nodes still need to be checked on ICE. Local results are separate from cluster results.
+Use four ICE compute nodes to run the same live-media workload through the stock relay and our 0005 relay. Sections 1–3 cover checkout, build, submission and checking the first pair. The cluster run is pending.
 
 ## What a batch job means
 
@@ -38,117 +38,144 @@ cd "$HOME/scratch"
 If that directory is absent, use your course's assigned project/scratch location. Do not assume that `scratch` has a particular quota, backup policy, or lifetime. Check [ICE storage guidance, KB0042094](https://gatech.service-now.com/home?id=kb_article_view&sysparm_article=KB0042094) and preserve important results outside temporary storage. Transfer or clone this repository into the chosen directory, including its pinned submodule:
 
 ```bash
+git clone --branch codex/local-testbed https://github.com/kaustubhbhal/moqt-relay-fairness.git
 cd moqt-relay-fairness
 git submodule update --init --recursive
 mkdir -p logs results
 ```
 
-The scripts must be submitted from the repository root. Slurm does not copy the checkout to the compute nodes automatically.
+For an existing checkout, use `git switch codex/local-testbed` and `git pull --ff-only` in place of cloning, then update the submodule and create the log directories as above. The scripts must be submitted from the repository root. Slurm does not copy the checkout to the compute nodes automatically.
 
-## 2. Build Linux binaries
+## 2. Build stock, our 0005 relay and the shared workload binary
 
-The macOS binaries used for a laptop experiment will not run on ICE. Build the native Linux programs on ICE. First inspect available software and request a short compute allocation:
+Start from the repo root on shared storage. In Bash, request one compute node for the build. Load any course-required compiler or Rust modules on the compute node. The build helper calls the Rust 1.90.0 toolchain through rustup.
 
 ```bash
-module avail
-salloc --nodes=1 --ntasks=1 --cpus-per-task=8 --mem=32G --time=00:30:00
+salloc --nodes=1 --ntasks=1 --cpus-per-task=8 --mem=32G --time=01:00:00
 srun --pty bash
 ```
 
-Inside that allocated shell, load the Rust/Python/compiler modules available to your account if needed. Exact module names are installation-specific; do not copy an unverified module name from another cluster. `salloc` behavior can differ between sites; `srun --pty bash` explicitly starts the shell within the allocation. Then run:
+Inside the compute-node shell, run this block. It builds the stock relay from the pinned submodule and applies the cumulative 0005 patch in a separate checkout. Both runs will use the **same** 0005-built `moqt-load` executable for the publisher and subscribers. That executable supports the delivery-timeout and frame-subgroup options used below.
 
 ```bash
-cd /YOUR/SHARED/PATH/moqt-relay-fairness
-python3 --version
-cargo --version
-openssl version
-cargo build --manifest-path vendor/moq-rs/Cargo.toml --release --locked \
-  -p moq-relay-ietf --features metrics-prometheus
-cargo build --release --locked
-vendor/moq-rs/target/release/moq-relay-ietf --help
-target/release/moqt-load --help
-exit
+(
+  set -euo pipefail
+  cd "$(git rev-parse --show-toplevel)"
+  rustc +1.90.0 --version
+  python3 --version
+  openssl version
+  test "$(git -C vendor/moq-rs rev-parse HEAD)" = 3b2b584b47e4a18f3a6bf48dc9a665c736743443
+  git -C vendor/moq-rs diff --quiet HEAD --
+  mkdir -p .local logs results
+  cargo +1.90.0 build --manifest-path vendor/moq-rs/Cargo.toml \
+    --release --locked -p moq-relay-ietf --features metrics-prometheus \
+    --target-dir "$PWD/.local/ice-stock"
+  python3 scripts/build_variant.py --patch patches/0005-live-group-admission.patch \
+    --target-dir .local/ice-0005 --build-client | tee .local/ice-0005-build.log
+  # Cargo test writes progress before the helper prints its final JSON manifest.
+  sed -n '/^{$/,$p' .local/ice-0005-build.log > .local/ice-0005.json
+  python3 -m json.tool .local/ice-0005.json
+)
 ```
 
-End the allocation shell too if it remains open. The certificate helper uses Python's standard library and the `openssl` command, with no extra Python package required. Package downloads for the Rust build may require network access; if compute-node downloads are unavailable, fetch dependencies in a permitted environment before building. Do not run the load test on a login node.
+The build should finish with a manifest containing `binary`, `client_binary` and `manifest_path`. The stock binary is at `.local/ice-stock/release/moq-relay-ietf`. After a successful build, type `exit` to leave the compute-node shell and `exit` again if you are still in the allocation shell. Return to the same shared repo root on the login node.
 
-The relay's `metrics-prometheus` build feature is required: supplying `--metrics-addr` without that feature only emits a warning and does not start the endpoint. The worker uses that endpoint for readiness and logging. Keep Cargo's default target directories for these commands; if you normally set `CARGO_TARGET_DIR`, unset it for this build or adjust the launcher paths explicitly.
+## 3. Run the first stock vs. ours test
 
-### Select the patched relay and workload
+Start with **Shared track / everyone watches** from the [test matrix](pace-test-cases.md). Eight viewers watch the same 4 Mbps track for 60 seconds. Nobody pauses. This gives us a baseline for viewer throughput and relay memory and checks that both relays deliver the frame fixture. It works before the team sets up external bandwidth shaping. Our DRR scheduler needs an application rate, so we set it to 128 Mbps against 32 Mbps of requested media. Leave the network path open for both jobs.
 
-The stock commands above remain the default. To build the isolation variant on ICE, use the repository's cumulative patch and build its matching load program:
+### Submit one run per relay
+
+Run the whole block in Bash from the shared repo root. It saves both job IDs in a new directory and schedules ours after stock finishes. If your course requires a Slurm account or partition, add the same options to both submissions. Separate jobs can receive different nodes. Each run saves its node list.
 
 ```bash
-python3 scripts/build_variant.py \
-  --patch patches/0003-session-isolation.patch --build-client \
-  --target-dir .local/isolation-target
+pair_dir=$(mktemp -d "$PWD/results/shared-track-pair.XXXXXX")
+(
+  set -euo pipefail
+  # Clear settings left by earlier experiments before defining this pair.
+  for key in ${!MOQT_@}; do unset "$key"; done
+  manifest_value() {
+    python3 -c 'import json, sys; print(json.load(open(".local/ice-0005.json"))[sys.argv[1]])' "$1"
+  }
+  export MOQT_LOAD_BINARY
+  MOQT_LOAD_BINARY=$(manifest_value client_binary)
+  export MOQT_FRAME_FILE="$PWD/fixtures/live-frames.bin"
+  export MOQT_CLIENTS=8 MOQT_TRACKS=1 MOQT_EXTRA_TRACK_CLIENTS=0
+  export MOQT_DURATION=60 MOQT_STALL_CLIENTS=0
+  export MOQT_BITRATE=4000000 MOQT_FPS=30 MOQT_GROUP_FRAMES=30 MOQT_FRAME_SUBGROUPS=1
+  export MOQT_DELIVERY_TIMEOUT_MS=150 MOQT_ALLOW_POLICY_TERMINATION=1
+  export MOQT_RECEIVE_WINDOW=262144 MOQT_STREAM_RECEIVE_WINDOW=65536 MOQT_MAX_UNI_STREAMS=64
+
+  export MOQT_RELAY_BINARY="$PWD/.local/ice-stock/release/moq-relay-ietf"
+  test -x "$MOQT_RELAY_BINARY" && test -x "$MOQT_LOAD_BINARY" || exit 1
+  test -r "$MOQT_FRAME_FILE"
+  stock=$(sbatch --parsable --export=ALL --job-name=moqt-stock scripts/ice.slurm)
+  stock=${stock%%;*}
+  echo "$stock" > "$pair_dir/stock.id"
+
+  MOQT_RELAY_BINARY=$(manifest_value binary)
+  export MOQT_BUILD_MANIFEST
+  MOQT_BUILD_MANIFEST=$(manifest_value manifest_path)
+  export MOQT_SCHEDULER=drr MOQT_APPLICATION_MBPS=128
+  export MOQT_SESSION_BUFFER_BYTES=16777216 MOQT_GLOBAL_BUFFER_BYTES=16777216
+  export MOQT_GLOBAL_RESERVATION=object MOQT_MAX_GROUP_BYTES=32768
+  export MOQT_MAX_SUBGROUP_AGE_MS=145 MOQT_SUBGROUP_TIMEOUT_ACTION=latest
+  ours=$(sbatch --parsable --export=ALL --dependency="afterany:$stock" \
+    --job-name=moqt-0005 scripts/ice.slurm)
+  echo "${ours%%;*}" > "$pair_dir/ours.id"
+  echo "Pair directory: $pair_dir"
+  echo "Stock job: $stock    Our job: ${ours%%;*}"
+)
 ```
 
-Run this in a compute allocation as described above. The printed JSON includes `binary`, `client_binary`, and `manifest_path`. Set the following variables to those **Linux build paths**, all on shared storage:
+Keep the printed pair directory. If you reconnect, set `pair_dir` to that directory in the repo. Check the queue and job exit codes:
 
 ```bash
-export MOQT_RELAY_BINARY=/YOUR/SHARED/PATH/TO/moq-relay-ietf
-export MOQT_LOAD_BINARY=/YOUR/SHARED/PATH/TO/moqt-load
-export MOQT_BUILD_MANIFEST=/YOUR/SHARED/PATH/TO/build.json
+stock=$(cat "$pair_dir/stock.id")
+ours=$(cat "$pair_dir/ours.id")
+squeue -j "$stock,$ours"
+sacct -j "$stock,$ours" --format=JobID,JobName,State,ExitCode,Elapsed,NodeList
 ```
 
-Every worker checks both executable hashes against the manifest before starting. Selecting a different executable without updating the manifest fails the run. Metadata records the selected paths, hashes, manifest, workload, and effective relay flags. Without these variables, the original stock paths are used; no policy flags are sent unless configured.
+### Check what each viewer received
 
-The optional settings are:
-
-| Environment variable | Meaning |
-| --- | --- |
-| `MOQT_APPLICATION_MBPS` | Shared application stream-byte cap, identical across FIFO/DRR comparisons |
-| `MOQT_SCHEDULER` | `fifo` or `drr`; DRR requires the application cap |
-| `MOQT_SESSION_BUFFER_BYTES` | Session payload reservation budget; `0` disables enforcement |
-| `MOQT_GLOBAL_BUFFER_BYTES` | Global shared-group payload reservation budget; `0` disables enforcement |
-| `MOQT_MAX_GROUP_BYTES` | Maximum subgroup payload; must be positive when either budget is enabled |
-| `MOQT_TRACKS` | Number of publisher tracks, from 1 to 16; default 1 |
-| `MOQT_EXTRA_TRACK_CLIENTS` | Number of global client IDs requesting every track on one connection; others request track 0 |
-| `MOQT_BITRATE`, `MOQT_FPS`, `MOQT_GROUP_FRAMES` | Per-track source rate and group structure; defaults 4,000,000, 30, 30 |
-| `MOQT_TRACK_BITRATES`, `MOQT_TRACK_PRIORITIES` | Optional comma-separated values, one per track |
-| `MOQT_RECEIVE_WINDOW`, `MOQT_STREAM_RECEIVE_WINDOW`, `MOQT_MAX_UNI_STREAMS` | Client receive limits; defaults 65,536, 32,768, 1 |
-| `MOQT_ALLOW_POLICY_TERMINATION` | `1` records TOO_FAR_BEHIND as an outcome while preserving the full run duration; default `0` |
-
-The budgets cover conservative retained-payload reservations, not total RSS, QUIC buffers, or operating-system buffers. A group is charged once globally, while each session reserves space for its retained groups. Read the isolation design and experiment results before interpreting these counters as physical memory measurements.
-
-For a sustained-contention comparison, one of four clients can request four 4 Mbit/s tracks while the other three request one each. That produces 28 Mbit/s of requested payload against a 12 Mbit/s application cap:
+After both jobs finish, run this from the repo root. It discards the first five seconds, merges both subscriber generators, checks that both runs used the same load executable and video, and prints each viewer's received frame count and payload Mbps. It also prints each relay's peak sampled resident memory (RSS). A useful first run has eight viewers receiving frames for each relay with zero subscription terminations.
 
 ```bash
-MOQT_CLIENTS=4 MOQT_TRACKS=4 MOQT_EXTRA_TRACK_CLIENTS=1 \
-MOQT_DURATION=15 MOQT_STALL_CLIENTS=0 \
-MOQT_APPLICATION_MBPS=12 MOQT_SCHEDULER=fifo \
-MOQT_RECEIVE_WINDOW=8388608 MOQT_STREAM_RECEIVE_WINDOW=2097152 \
-MOQT_MAX_UNI_STREAMS=64 MOQT_MAX_GROUP_BYTES=524288 \
-  sbatch scripts/ice.slurm
+(
+  set -eu
+  stock=$(cat "$pair_dir/stock.id")
+  ours=$(cat "$pair_dir/ours.id")
+  for id in "$stock" "$ours"; do
+    python3 scripts/analyze_ice_isolation.py "results/ice-$id" --warmup 5 > /dev/null
+  done
+  python3 - "$stock" "$ours" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+runs = [json.loads(Path(f"results/ice-{job}/isolation-summary.json").read_text())
+        for job in sys.argv[1:]]
+stock, ours = runs
+assert stock["binary_sha256"]["relay"] != ours["binary_sha256"]["relay"], "same relay binary"
+assert stock["binary_sha256"]["load"] == ours["binary_sha256"]["load"], "different load binary"
+assert stock["configuration"]["frame_sha256"] == ours["configuration"]["frame_sha256"], "different video"
+ok = True
+for label, run in zip(("stock", "ours"), runs):
+    rss = run["peak_relay_rss_bytes"]
+    print(label, "peak relay RSS (MiB):", round(rss / 2**20, 2) if rss is not None else "unavailable")
+    print("viewer  frames  payload Mbps  terminations")
+    for c in run["clients"]:
+        print(f'{c["client"]:6} {c["objects"]:7} {c["throughput_mbps"]:13.2f} {c["terminated_subscriptions"]:13}')
+    ok &= len(run["clients"]) == 8 and all(c["objects"] > 0 and c["terminated_subscriptions"] == 0
+                                           for c in run["clients"])
+if not ok:
+    sys.exit("At least one viewer missed the baseline. Keep the run and inspect its logs.")
+PY
+)
 ```
 
-Repeat with `MOQT_SCHEDULER=drr`, holding all other settings fixed. For the memory comparison, use a single track and small receive windows, add stalled clients, and compare a disabled session limit with a 2 MiB session limit. Keep the 8 MiB global cap and 512 KiB group-size ceiling identical in both conditions; verify zero global rejections so the comparison isolates the session policy. Record termination rates and healthy-client delivery alongside the reservation counters. These are prepared commands, not claims that these experiments have run on ICE.
-
-## 3. Submit a short four-node check
-
-First use the repository's local smoke-test procedure in a compute allocation. Once that works, submit a short distributed run:
-
-```bash
-mkdir -p logs results
-MOQT_CLIENTS=16 MOQT_DURATION=20 MOQT_STALL_CLIENTS=0 \
-  sbatch scripts/ice.slurm
-squeue -u "$USER"
-```
-
-Keep the job ID printed by `sbatch`. The script intentionally does not hardcode a partition, QOS, account, or CPU feature. Check [ICE job submission, KB0042096](https://gatech.service-now.com/home?id=kb_article_view&sysparm_article=KB0042096) and your course's account settings if submission is rejected. Do not add a Phoenix `gts-...` account or `inferno`/`embers` QOS to an ICE job without verifying that it applies to your account.
-
-After the smoke run passes, a longer example is:
-
-```bash
-MOQT_CLIENTS=128 MOQT_DURATION=180 MOQT_STALL_CLIENTS=32 \
-MOQT_STALL_AFTER=60 MOQT_STALL_FOR=30 \
-  sbatch scripts/ice.slurm
-```
-
-`MOQT_CLIENTS` and `MOQT_STALL_CLIENTS` are totals across both client machines, not per-machine values. Clients have unique IDs starting at zero; the first configured number of IDs stall. Consequently the stalled clients may all be on the first generator. The configuration records that placement. `MOQT_EXTRA_TRACK_CLIENTS` also uses global client IDs, so splitting generators does not turn one demanding client into several connections. `MOQT_DURATION` is limited to 1,200 seconds by the worker so setup and cleanup fit within the default allocation. All time values must be finite; when any client stalls, its positive stall interval must finish before the run ends. Native processes default to `TOKIO_WORKER_THREADS=4`, which is recorded in their metadata and can be overridden in the submission environment.
-
-For a trustworthy comparison, repeat each condition with the same client placement and parameters. Compare runs without stalls against runs with stalls. Check generator CPU headroom before concluding that a throughput limit belongs to the relay. Separate nodes avoid a shared laptop event loop, but do not by themselves establish that generators are fast enough.
+For a failed job, inspect `logs/ice-JOBID.out`, the `*.failed.json` marker and each role's `stderr.log` in `results/ice-JOBID/`. Keep failures with the successful attempts. For each completed run, enter its metrics and job ID in the [workbook](pace-testing-matrix.xlsx). Clock verification is required before interpreting frame ages. This first pair checks ordinary delivery. To measure the effect of pausing, the next matched case is **Shared track / four viewers pause**, with `MOQT_STALL_CLIENTS=4`, `MOQT_STALL_AFTER=20` and `MOQT_STALL_FOR=10` on both relays. Use three pairs per case for the report and alternate which relay goes first.
 
 ## 4. TLS, startup, and cleanup
 
@@ -200,11 +227,13 @@ By default, the summary reports throughput, fairness, RSS, and relay counters bu
 
 ## What this experiment can claim
 
-This launcher can run the stock baseline or the selected DRR/fixed-budget variant with the native publisher/subscriber load generator. The application cap is a controlled shared rate limit, not a physical-link bottleneck. Keep that cap identical across comparisons; the scheduler is the policy being varied. Controlled read stalls exercise subscriber backpressure; they do not reproduce a lossy mobile network. Dynamic budgets are not implemented. Root privileges, `tc`, and Docker are not assumed or required by these scripts.
+The first pair establishes delivery and process-memory baselines under light load. The 0005 relay enables DRR, object-level shared-memory admission, per-session limits and latest-subgroup forwarding. The application budgets cover media managed by the relay. RSS also includes transport buffers and allocator overhead.
 
-Label laptop runs as local preliminary measurements. Label these files as prepared ICE scripts until a completed ICE job supplies logs. Report the actual allocated hardware and measured path, not a guessed server specification or results inferred from successful submission.
+For the 12 and 32 Mbps bandwidth comparisons, verify a shared external outgoing limit for both binaries. Only the patched relay accepts `MOQT_APPLICATION_MBPS`. For memory-pressure comparisons, verify a relay-only enforced memory limit and collect memory stalls alongside delivery. The launcher's default 32 GiB request applies to each node. See the [test cases](pace-test-cases.md) for the controls and repeat schedule.
 
 ## Sources and verification status
+
+We checked the first pair locally with the four worker processes on one Mac, using the same workload and five-second warmup. All eight viewers received video for both relays and every subscription stayed connected. Stock delivered 4.00 Mbps per viewer and peaked at 22.91 MiB sampled RSS. Our 0005 relay delivered 3.35–3.40 Mbps per viewer and peaked at 66.66 MiB. This is one no-pause pair. Record ICE's own measurements for the workbook.
 
 The worker integration check can be repeated on a development computer with `python3 tests/ice_local_smoke.py` after building both binaries. It also accepts `--relay-binary`, `--load-binary`, `--build-manifest`, and the workload/policy settings to check the patched path. It uses four local processes and a mock allocation environment, with a real relay and TLS connections. It checks readiness, client completion, process samples, and cleanup. It does not invoke `sbatch` or `srun`, reserve cluster machines, or validate ICE networking.
 
