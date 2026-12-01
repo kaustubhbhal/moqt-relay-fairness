@@ -88,6 +88,7 @@ def main():
     p.add_argument("--stall-for", type=float, default=15)
     p.add_argument("--bitrate", type=int, default=4_000_000)
     p.add_argument("--fps", type=int, default=30)
+    p.add_argument("--frame-file", type=Path)
     p.add_argument("--group-frames", type=int, default=30)
     p.add_argument("--tracks", type=int, default=1)
     p.add_argument("--extra-track-clients", type=int, default=0)
@@ -108,7 +109,7 @@ def main():
     p.add_argument("--egress-mbps", type=float)
     p.add_argument("--egress-burst-bytes", type=int, default=65536)
     p.add_argument("--max-subgroup-age-ms", type=int)
-    p.add_argument("--subgroup-timeout-action", choices=["terminate", "skip"])
+    p.add_argument("--subgroup-timeout-action", choices=["terminate", "skip", "latest"])
     p.add_argument("--delivery-timeout-ms", type=int)
     p.add_argument("--allow-subgroup-reset", action="store_true")
     p.add_argument("--allow-policy-termination", action="store_true")
@@ -140,7 +141,7 @@ def main():
         p.error("max-subgroup-age-ms must be positive")
     if args.delivery_timeout_ms is not None and args.delivery_timeout_ms <= 0:
         p.error("delivery-timeout-ms must be positive")
-    if args.subgroup_timeout_action == "skip" and not (args.max_subgroup_age_ms and args.delivery_timeout_ms and args.allow_subgroup_reset):
+    if args.subgroup_timeout_action in ("skip", "latest") and not (args.max_subgroup_age_ms and args.delivery_timeout_ms and args.allow_subgroup_reset):
         p.error("skip requires a subgroup age, delivery-timeout permission, and reset-aware client")
     if args.egress_mbps is not None and args.egress_burst_bytes < 65536:
         p.error("egress-burst-bytes must be at least 65536")
@@ -177,6 +178,9 @@ def main():
                         "--stream-receive-window", str(args.stream_receive_window),
                         "--max-uni-streams", str(args.max_uni_streams)],
     }
+    if args.frame_file is not None:
+        for role in ("publisher", "subscribers"):
+            commands[role] += ["--frame-file", str(args.frame_file.resolve())]
     if args.tracks != 1 or args.extra_track_clients:
         commands["publisher"] += ["--tracks", str(args.tracks)]
         commands["subscribers"] += ["--tracks", str(args.tracks), "--extra-track-clients", str(args.extra_track_clients)]
