@@ -88,6 +88,7 @@ def main():
     p.add_argument("--stall-for", type=float, default=15)
     p.add_argument("--bitrate", type=int, default=4_000_000)
     p.add_argument("--fps", type=int, default=30)
+    p.add_argument("--frame-subgroups", action="store_true")
     p.add_argument("--frame-file", type=Path)
     p.add_argument("--group-frames", type=int, default=30)
     p.add_argument("--tracks", type=int, default=1)
@@ -178,6 +179,8 @@ def main():
                         "--stream-receive-window", str(args.stream_receive_window),
                         "--max-uni-streams", str(args.max_uni_streams)],
     }
+    if args.frame_subgroups:
+        commands["publisher"].append("--frame-subgroups")
     if args.frame_file is not None:
         for role in ("publisher", "subscribers"):
             commands[role] += ["--frame-file", str(args.frame_file.resolve())]

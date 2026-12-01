@@ -3040,7 +3040,7 @@ index 54acccb..d630509 100644
      async fn closed_returns_error_for_non_track_ended() {
          let rid = crate::session::RequestId::new(0, 100, 100, 0);
 diff --git a/moq-transport/src/session/subscribed.rs b/moq-transport/src/session/subscribed.rs
-index 68518b9..5e9a422 100644
+index 68518b9..74244bd 100644
 --- a/moq-transport/src/session/subscribed.rs
 +++ b/moq-transport/src/session/subscribed.rs
 @@ -2,11 +2,16 @@
@@ -3284,7 +3284,7 @@ index 68518b9..5e9a422 100644
      async fn serve_subgroups(
          &mut self,
          mut subgroups: serve::SubgroupsReader,
-@@ -542,69 +700,151 @@ impl ObjectForwarder {
+@@ -542,69 +700,158 @@ impl ObjectForwarder {
          let mut tasks = FuturesUnordered::new();
          let mut acknowledgements = FuturesUnordered::new();
          let mut done: Option<Result<(), ServeError>> = None;
@@ -3438,7 +3438,14 @@ index 68518b9..5e9a422 100644
 +                    Some(Err(err)) => done = Some(Err(err)),
 +                    None => {}
 +                }
-+                skip_through_group = newest_observed_group;
++                // In independent-subgroup mode another subgroup in this same
++                // group can be a fresh join point. next() above consumed the
++                // current epoch; the store advances monotonically by (group,subgroup).
++                skip_through_group = if self.live_turn.is_some() {
++                    None
++                } else {
++                    newest_observed_group
++                };
 +                if let Some(observer) = &self.resync_observer {
 +                    observer(abandoned);
 +                }
@@ -3455,7 +3462,7 @@ index 68518b9..5e9a422 100644
      async fn serve_subgroup(
          header: data::SubgroupHeader,
          mut subgroup_reader: serve::SubgroupReader,
-@@ -612,6 +852,9 @@ impl ObjectForwarder {
+@@ -612,6 +859,9 @@ impl ObjectForwarder {
          state: State<ObjectForwarderState>,
          mlog: Option<Arc<Mutex<mlog::MlogWriter>>>,
          delivery_filter: DeliveryFilter,
@@ -3465,7 +3472,7 @@ index 68518b9..5e9a422 100644
      ) -> Result<Option<SubgroupOutput>, SessionError> {
          tracing::trace!(
              "[PUBLISHER] serve_subgroup: starting - group_id={}, subgroup_id={:?}, priority={}",
-@@ -637,8 +880,16 @@ impl ObjectForwarder {
+@@ -637,8 +887,16 @@ impl ObjectForwarder {
          // TODO figure out u32 vs u64 priority
          send_stream.set_priority(subgroup_reader.priority as i32);
  
@@ -3484,7 +3491,7 @@ index 68518b9..5e9a422 100644
          let res = Self::serve_subgroup_objects(
              header,
              subgroup_reader,
-@@ -1036,6 +1287,64 @@ impl ObjectForwarderRecv {
+@@ -1036,6 +1294,64 @@ impl ObjectForwarderRecv {
  mod tests {
      use super::*;
  

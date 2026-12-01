@@ -57,6 +57,9 @@ struct PublishArgs {
     fps: u64,
     #[arg(long, default_value_t = 30)]
     group_frames: u64,
+    /// Put each independently coded picture in a separate subgroup of its media group.
+    #[arg(long)]
+    frame_subgroups: bool,
     /// Number of tracks published on this single QUIC session.
     #[arg(long, default_value_t = 1)]
     tracks: usize,
@@ -353,10 +356,15 @@ async fn publish(args: PublishArgs) -> Result<()> {
         loop {
             tokio::select! { biased; _=time::sleep_until(end)=>break, _=ticker.tick()=>{} }
             for i in 0..args.tracks {
-                if seq.is_multiple_of(args.group_frames) {
-                    groups[i] = Some(
-                        writers[i].append(args.track_priorities.get(i).copied().unwrap_or(128))?,
-                    );
+                let priority = args.track_priorities.get(i).copied().unwrap_or(128);
+                if args.frame_subgroups {
+                    groups[i] = Some(writers[i].create(moq_transport::serve::Subgroup {
+                        group_id: seq / args.group_frames,
+                        subgroup_id: seq % args.group_frames,
+                        priority,
+                    })?);
+                } else if seq.is_multiple_of(args.group_frames) {
+                    groups[i] = Some(writers[i].append(priority)?);
                 }
                 let sent = unix_us()?;
                 groups[i]

@@ -18,6 +18,8 @@ WARMUP = 2
 CASES = {
     "drr": ("drr", 0, 1), "latest": ("latest", 0, 1),
     "drr-paused": ("drr", 1, 1), "latest-paused": ("latest", 1, 1),
+    "subgroups-drr-paused": ("drr", 1, 30),
+    "subgroups-latest": ("latest", 0, 30), "subgroups-latest-paused": ("latest", 1, 30),
     "timeout-paused": ("skip", 1, 1), "one-second-groups": ("latest", 1, 30),
 }
 
@@ -120,6 +122,8 @@ def main():
             "--allow-policy-termination","--receive-window","262144","--stream-receive-window","65536",
             "--max-uni-streams","64","--relay-binary",build["binary"],"--load-binary",build["client_binary"],
             "--variant-build-manifest",str(args.manifest.resolve()),"--out",str(out)]
+        if run["case"].startswith("subgroups-"):
+            command.append("--frame-subgroups")
         if policy!="drr":
             command.extend(["--subgroup-timeout-action",policy,"--max-subgroup-age-ms","145"])
         rc=subprocess.run(command,cwd=ROOT).returncode
