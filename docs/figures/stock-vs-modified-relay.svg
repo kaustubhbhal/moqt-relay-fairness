@@ -1,0 +1,179 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900" font-family="Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#4A5A68"/>
+    </marker>
+    <style>
+      .panel { fill: #FFFFFF; stroke: #C9D1D9; stroke-width: 2; }
+      .relay { fill: #F6F8FA; stroke: #8A99A8; stroke-width: 1.5; stroke-dasharray: 6 4; }
+      .box { fill: #FFFFFF; stroke: #8A99A8; stroke-width: 1.5; }
+      .h1 { font-size: 30px; font-weight: 700; fill: #1F2A33; }
+      .h2 { font-size: 24px; font-weight: 700; fill: #1F2A33; }
+      .sub { font-size: 15px; fill: #5B6B79; }
+      .t { font-size: 16px; font-weight: 700; fill: #1F2A33; }
+      .s { font-size: 14px; fill: #3C4A56; }
+      .small { font-size: 13px; fill: #5B6B79; }
+      .chip { font-size: 14px; font-weight: 700; text-anchor: middle; }
+      .flow { stroke: #4A5A68; stroke-width: 2; fill: none; marker-end: url(#ar); }
+      .bad { fill: #FDECEC; stroke: #C8473F; stroke-width: 1.5; }
+      .badt { fill: #A3332C; }
+      .good { fill: #E7F5EA; stroke: #2E8B4A; stroke-width: 1.5; }
+      .goodt { fill: #1F6B37; }
+      .gone { fill: #FFFFFF; stroke: #A8B3BD; stroke-width: 1.5; stroke-dasharray: 4 3; }
+      .gonet { fill: #A8B3BD; }
+      .badge { fill: #2B6CB0; }
+      .badget { font-size: 14px; font-weight: 700; fill: #FFFFFF; text-anchor: middle; }
+      .new { fill: #EAF2FB; stroke: #2B6CB0; stroke-width: 1.5; }
+    </style>
+  </defs>
+
+  <rect width="1600" height="900" fill="#FFFFFF"/>
+  <text x="24" y="46" class="h1">Stock relay vs. our modified relay: one track, two viewers</text>
+
+  <!-- ===================== STOCK ===================== -->
+  <rect x="20" y="70" width="1560" height="395" rx="14" class="panel"/>
+  <text x="44" y="104" class="h2">Stock relay</text>
+  <text x="44" y="128" class="sub">moq-rs, pinned draft-16 revision, unmodified</text>
+
+  <rect x="44" y="220" width="150" height="90" rx="10" class="box"/>
+  <text x="119" y="258" class="t" text-anchor="middle">Publisher</text>
+  <text x="119" y="282" class="s" text-anchor="middle">30 frames/s</text>
+
+  <rect x="230" y="150" width="1030" height="300" rx="12" class="relay"/>
+  <text x="246" y="174" class="small">RELAY PROCESS</text>
+
+  <!-- cache -->
+  <rect x="255" y="190" width="330" height="180" rx="10" class="box"/>
+  <text x="271" y="216" class="t">Shared track cache</text>
+  <rect x="270" y="240" width="56" height="44" rx="6" class="bad"/><text x="298" y="267" class="chip badt">G38</text>
+  <rect x="332" y="240" width="56" height="44" rx="6" class="bad"/><text x="360" y="267" class="chip badt">G39</text>
+  <rect x="394" y="240" width="56" height="44" rx="6" class="bad"/><text x="422" y="267" class="chip badt">G40</text>
+  <rect x="456" y="240" width="56" height="44" rx="6" class="bad"/><text x="484" y="267" class="chip badt">G41</text>
+  <rect x="518" y="240" width="56" height="44" rx="6" class="box"/><text x="546" y="267" class="chip" fill="#1F2A33">G42</text>
+  <text x="271" y="314" class="s">Old groups stay in memory while</text>
+  <text x="271" y="334" class="s">any forwarding task still holds them.</text>
+  <text x="271" y="356" class="s badt">No memory limit.</text>
+
+  <!-- sessions -->
+  <rect x="640" y="175" width="380" height="110" rx="10" class="box"/>
+  <text x="656" y="201" class="t">Session A · keeping up</text>
+  <text x="656" y="224" class="s">One task per new subgroup</text>
+  <rect x="656" y="236" width="56" height="36" rx="6" class="box"/><text x="684" y="259" class="chip" fill="#1F2A33">G42</text>
+
+  <rect x="640" y="300" width="380" height="135" rx="10" class="box"/>
+  <text x="656" y="326" class="t">Session B · slow or paused</text>
+  <text x="656" y="349" class="s">Up to 128 subgroup tasks pile up,</text>
+  <text x="656" y="369" class="s">each holding its group open</text>
+  <rect x="656" y="382" width="56" height="36" rx="6" class="bad"/><text x="684" y="405" class="chip badt">G38</text>
+  <rect x="718" y="382" width="56" height="36" rx="6" class="bad"/><text x="746" y="405" class="chip badt">G39</text>
+  <rect x="780" y="382" width="56" height="36" rx="6" class="bad"/><text x="808" y="405" class="chip badt">G40</text>
+  <rect x="842" y="382" width="56" height="36" rx="6" class="bad"/><text x="870" y="405" class="chip badt">G41</text>
+  <rect x="904" y="382" width="56" height="36" rx="6" class="bad"/><text x="932" y="405" class="chip badt">G42</text>
+
+  <!-- quic -->
+  <rect x="1050" y="175" width="190" height="260" rx="10" class="box"/>
+  <text x="1145" y="205" class="t" text-anchor="middle">QUIC + UDP</text>
+  <text x="1145" y="240" class="s" text-anchor="middle">Whichever stream</text>
+  <text x="1145" y="260" class="s" text-anchor="middle">is ready gets sent</text>
+  <text x="1145" y="300" class="s badt" text-anchor="middle">No per-session</text>
+  <text x="1145" y="320" class="s badt" text-anchor="middle">fairness</text>
+  <text x="1145" y="360" class="s badt" text-anchor="middle">Bandwidth spent</text>
+  <text x="1145" y="380" class="s badt" text-anchor="middle">on stale media</text>
+
+  <!-- viewers -->
+  <rect x="1295" y="180" width="260" height="100" rx="10" class="good"/>
+  <text x="1315" y="214" class="t">Viewer A</text>
+  <text x="1315" y="240" class="s goodt">Current video</text>
+
+  <rect x="1295" y="310" width="260" height="110" rx="10" class="bad"/>
+  <text x="1315" y="344" class="t">Viewer B</text>
+  <text x="1315" y="370" class="s badt">Receives late bytes;</text>
+  <text x="1315" y="390" class="s badt">video falls behind live</text>
+
+  <!-- arrows -->
+  <path d="M194,265 L253,265" class="flow"/>
+  <path d="M585,250 C612,250 612,230 638,230" class="flow"/>
+  <path d="M585,300 C612,300 612,380 638,380" class="flow"/>
+  <path d="M1020,230 L1048,230" class="flow"/>
+  <path d="M1020,380 L1048,380" class="flow"/>
+  <path d="M1240,230 L1293,230" class="flow"/>
+  <path d="M1240,365 L1293,365" class="flow"/>
+
+  <!-- ===================== MODIFIED ===================== -->
+  <rect x="20" y="485" width="1560" height="395" rx="14" class="panel"/>
+  <text x="44" y="519" class="h2">Our modified relay</text>
+  <text x="44" y="543" class="sub">Patch 0005: memory budgets, per-session DRR, and newest-subgroup admission</text>
+
+  <rect x="44" y="635" width="150" height="90" rx="10" class="box"/>
+  <text x="119" y="673" class="t" text-anchor="middle">Publisher</text>
+  <text x="119" y="697" class="s" text-anchor="middle">30 frames/s</text>
+
+  <rect x="230" y="565" width="1030" height="300" rx="12" class="relay"/>
+  <text x="246" y="589" class="small">RELAY PROCESS</text>
+
+  <!-- cache -->
+  <rect x="255" y="605" width="330" height="180" rx="10" class="box"/>
+  <text x="271" y="631" class="t">Shared track cache</text>
+  <rect x="270" y="645" width="300" height="28" rx="14" class="new"/>
+  <circle cx="287" cy="659" r="10" class="badge"/><text x="287" y="664" class="badget">1</text>
+  <text x="304" y="664" class="s" fill="#1F4E80">Global Object budget · 16 MiB</text>
+  <rect x="270" y="684" width="56" height="40" rx="6" class="gone"/><text x="298" y="709" class="chip gonet">G38</text>
+  <rect x="332" y="684" width="56" height="40" rx="6" class="gone"/><text x="360" y="709" class="chip gonet">G39</text>
+  <rect x="394" y="684" width="56" height="40" rx="6" class="gone"/><text x="422" y="709" class="chip gonet">G40</text>
+  <rect x="456" y="684" width="56" height="40" rx="6" class="gone"/><text x="484" y="709" class="chip gonet">G41</text>
+  <rect x="518" y="684" width="56" height="40" rx="6" class="good"/><text x="546" y="709" class="chip goodt">G42</text>
+  <text x="271" y="750" class="s">Superseded groups are freed once</text>
+  <text x="271" y="770" class="s">no reader holds them.</text>
+
+  <!-- sessions -->
+  <rect x="640" y="590" width="380" height="110" rx="10" class="box"/>
+  <text x="656" y="616" class="t">Session A · keeping up</text>
+  <circle cx="666" cy="640" r="10" class="badge"/><text x="666" y="645" class="badget">2</text>
+  <text x="683" y="645" class="s">1 forwarding permit</text>
+  <circle cx="846" cy="640" r="10" class="badge"/><text x="846" y="645" class="badget">3</text>
+  <text x="863" y="645" class="s">16 MiB session budget</text>
+  <rect x="656" y="654" width="56" height="36" rx="6" class="good"/><text x="684" y="677" class="chip goodt">G42</text>
+  <text x="724" y="677" class="s">newest subgroup</text>
+
+  <rect x="640" y="715" width="380" height="135" rx="10" class="box"/>
+  <text x="656" y="741" class="t">Session B · slow or paused</text>
+  <text x="656" y="764" class="s">Waits for its turn without holding media,</text>
+  <text x="656" y="784" class="s">then takes the newest subgroup</text>
+  <rect x="656" y="797" width="56" height="36" rx="6" class="gone"/><text x="684" y="820" class="chip gonet">G39</text>
+  <rect x="718" y="797" width="56" height="36" rx="6" class="gone"/><text x="746" y="820" class="chip gonet">G40</text>
+  <rect x="780" y="797" width="56" height="36" rx="6" class="gone"/><text x="808" y="820" class="chip gonet">G41</text>
+  <text x="746" y="845" class="small" text-anchor="middle">skipped</text>
+  <rect x="860" y="797" width="56" height="36" rx="6" class="good"/><text x="888" y="820" class="chip goodt">G42</text>
+  <text x="928" y="820" class="s goodt">sent</text>
+
+  <!-- scheduler -->
+  <rect x="1050" y="590" width="190" height="260" rx="10" class="new"/>
+  <circle cx="1145" cy="618" r="11" class="badge"/><text x="1145" y="623" class="badget">4</text>
+  <text x="1145" y="656" class="t" text-anchor="middle">DRR scheduler</text>
+  <text x="1145" y="680" class="s" text-anchor="middle">Equal byte shares</text>
+  <text x="1145" y="700" class="s" text-anchor="middle">per session</text>
+  <line x1="1070" y1="722" x2="1220" y2="722" stroke="#9DB8D6" stroke-width="1"/>
+  <text x="1145" y="750" class="t" text-anchor="middle">Egress cap</text>
+  <text x="1145" y="774" class="s" text-anchor="middle">12 Mbit/s in tests</text>
+  <line x1="1070" y1="796" x2="1220" y2="796" stroke="#9DB8D6" stroke-width="1"/>
+  <text x="1145" y="826" class="t" text-anchor="middle">QUIC + UDP</text>
+
+  <!-- viewers -->
+  <rect x="1295" y="595" width="260" height="100" rx="10" class="good"/>
+  <text x="1315" y="629" class="t">Viewer A</text>
+  <text x="1315" y="655" class="s goodt">Current video, unaffected by B</text>
+
+  <rect x="1295" y="725" width="260" height="110" rx="10" class="good"/>
+  <text x="1315" y="759" class="t">Viewer B</text>
+  <text x="1315" y="785" class="s goodt">Fewer frames per second,</text>
+  <text x="1315" y="805" class="s goodt">but every frame is current</text>
+
+  <!-- arrows -->
+  <path d="M194,680 L253,680" class="flow"/>
+  <path d="M585,690 C612,690 612,672 638,672" class="flow"/>
+  <path d="M585,730 C612,730 612,815 638,815" class="flow"/>
+  <path d="M1020,645 L1048,645" class="flow"/>
+  <path d="M1020,795 L1048,795" class="flow"/>
+  <path d="M1240,645 L1293,645" class="flow"/>
+  <path d="M1240,780 L1293,780" class="flow"/>
+</svg>
