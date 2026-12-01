@@ -1428,10 +1428,10 @@ index 0000000..6240d0d
 +}
 diff --git a/moq-transport/examples/storage_replay.rs b/moq-transport/examples/storage_replay.rs
 new file mode 100644
-index 0000000..9870074
+index 0000000..8cccd55
 --- /dev/null
 +++ b/moq-transport/examples/storage_replay.rs
-@@ -0,0 +1,183 @@
+@@ -0,0 +1,267 @@
 +// SPDX-License-Identifier: MIT OR Apache-2.0
 +//! Finite in-process replay of the subgroup store and its real admission paths.
 +use bytes::Bytes;
@@ -1451,6 +1451,61 @@ index 0000000..9870074
 +const PAIRS: usize = 128;
 +const EPOCHS: usize = 24;
 +const HOLD_EPOCHS: usize = 8;
++
++const BLOCK: usize = 64 * KIB;
++
++struct FixedPool {
++    blocks: Vec<Bytes>,
++    next: usize,
++}
++
++impl FixedPool {
++    fn new(bytes: usize) -> Self {
++        // Touch every block before the trace. The pool retains one handle.
++        let blocks = (0..bytes / BLOCK)
++            .map(|i| Bytes::from(vec![(i % 251 + 1) as u8; BLOCK]))
++            .collect();
++        Self { blocks, next: 0 }
++    }
++
++    fn free_blocks(&self) -> usize {
++        self.blocks.iter().filter(|b| b.is_unique()).count()
++    }
++
++    fn take(&mut self, marker: u8) -> Bytes {
++        for _ in 0..self.blocks.len() {
++            let i = self.next;
++            self.next = (i + 1) % self.blocks.len();
++            if self.blocks[i].is_unique() {
++                let slot = &mut self.blocks[i];
++                let ptr = slot.as_ptr();
++                let mut data = Vec::from(std::mem::take(slot));
++                // A unique, unsliced Bytes must return the original allocation.
++                assert_eq!(data.as_ptr(), ptr);
++                data.fill(marker);
++                *slot = Bytes::from(data);
++                return slot.clone();
++            }
++        }
++        panic!("backing was checked before admission");
++    }
++}
++
++// Read in chunks so fanout never assembles an extra payload-sized copy.
++async fn read_group(mut group: SubgroupReader, expected: Option<(usize, u8)>) {
++    let mut object = group.next().await.unwrap().unwrap();
++    let mut len = 0;
++    while let Some(chunk) = object.read().await.unwrap() {
++        if let Some((_, marker)) = expected {
++            assert_eq!((chunk[0], chunk[chunk.len() - 1]), (marker, marker));
++        }
++        len += chunk.len();
++    }
++    assert_eq!(len, object.size);
++    if let Some((size, _)) = expected {
++        assert_eq!(len, size);
++    }
++}
 +
 +struct DelayedReader {
 +    budget: ByteBudget,
@@ -1492,8 +1547,8 @@ index 0000000..9870074
 +            .front()
 +            .is_some_and(|entry| entry.0 + HOLD_EPOCHS <= epoch)
 +        {
-+            let (_, mut group, _lease) = self.pending.pop_front().unwrap();
-+            assert!(group.read_next().await.unwrap().is_some());
++            let (_, group, _lease) = self.pending.pop_front().unwrap();
++            read_group(group, None).await;
 +            self.groups_read += 1;
 +        }
 +    }
@@ -1502,16 +1557,22 @@ index 0000000..9870074
 +#[tokio::main(flavor = "current_thread")]
 +async fn main() {
 +    let args: Vec<_> = std::env::args().skip(1).collect();
-+    assert_eq!(
-+        args.len(),
-+        4,
-+        "storage_replay group|object 64|128 shared|distinct unlimited|bounded"
++    assert!(
++        (4..=5).contains(&args.len()),
++        "storage_replay group|object|backing 64|128 shared|distinct unlimited|bounded [fixed-pool]"
 +    );
++    let fixed = args.get(4).is_some_and(|arg| arg == "fixed-pool");
++    assert!(args.len() == 4 || fixed, "invalid backing selection");
 +    let mode = match args[0].as_str() {
 +        "group" => ReservationMode::Group,
-+        "object" => ReservationMode::Object,
++        "object" | "backing" => ReservationMode::Object,
 +        _ => panic!("invalid mode"),
 +    };
++    let backing_only = args[0] == "backing";
++    assert!(
++        !backing_only || fixed,
++        "backing-only mode requires a fixed pool"
++    );
 +    let cap_mib = match args[1].as_str() {
 +        "64" => 64,
 +        "128" => 128,
@@ -1529,6 +1590,8 @@ index 0000000..9870074
 +    };
 +    let global = ByteBudget::new(cap_mib * MIB);
 +    let stored = StoredPayload::default();
++    let mut pool = fixed.then(|| FixedPool::new(cap_mib * MIB));
++    let mut backing_refusals = 0;
 +    let sources: Vec<_> = (0..tracks)
 +        .map(|i| {
 +            Arc::new(Track::new(
@@ -1563,8 +1626,15 @@ index 0000000..9870074
 +                priority: 0,
 +            }
 +            .produce();
++            let blocks = size / BLOCK;
++            assert_eq!(blocks * BLOCK, size);
++            if backing_only && pool.as_ref().unwrap().free_blocks() < blocks {
++                backing_refusals += 1;
++                continue;
++            }
++            let reservation = (!backing_only).then(|| global.clone());
 +            let admission = writer
-+                .configure_storage(MAX_GROUP, Some(global.clone()), mode, Some(stored.clone()))
++                .configure_storage(MAX_GROUP, reservation, mode, Some(stored.clone()))
 +                .and_then(|()| writer.create(size, None));
 +            let mut object = match admission {
 +                Ok(object) => object,
@@ -1572,23 +1642,28 @@ index 0000000..9870074
 +                Err(error) => panic!("unexpected store error {error:?}"),
 +            };
 +            let marker = (epoch + track + 1) as u8;
-+            object.write(Bytes::from(vec![marker; size])).unwrap();
++            if let Some(pool) = &mut pool {
++                assert!(
++                    pool.free_blocks() >= blocks,
++                    "admission overcommitted real backing"
++                );
++                for _ in 0..blocks {
++                    object.write(pool.take(marker)).unwrap();
++                }
++            } else {
++                object.write(Bytes::from(vec![marker; size])).unwrap();
++            }
 +            drop((object, writer));
 +            groups_admitted += 1;
 +            for pair in (track..PAIRS).step_by(tracks) {
-+                let mut prompt = reader.clone();
-+                let data = prompt.read_next().await.unwrap().unwrap();
-+                assert_eq!(
-+                    (data.len(), data[0], data[size - 1]),
-+                    (size, marker, marker)
-+                );
++                read_group(reader.clone(), Some((size, marker))).await;
 +                prompt_bytes += size;
 +                prompt_reads += 1;
 +                delayed[pair].observe(epoch, &reader);
 +            }
 +            latest[track] = Some(reader);
 +        }
-+        timeline.push(json!({"epoch":epoch, "reserved_bytes":global.current(), "stored_bytes":stored.snapshot().0, "global_rejections":global.rejections(), "prompt_reads":prompt_reads}));
++        timeline.push(json!({"epoch":epoch, "reserved_bytes":global.current(), "stored_bytes":stored.snapshot().0, "global_rejections":global.rejections(), "backing_refusals":backing_refusals, "prompt_reads":prompt_reads}));
 +    }
 +    for client in &mut delayed {
 +        client.deliver_through(EPOCHS + HOLD_EPOCHS).await;
@@ -1599,12 +1674,21 @@ index 0000000..9870074
 +    drop((latest, delayed));
 +    assert_eq!(global.current(), 0);
 +    assert_eq!(stored.snapshot().0, 0);
-+    assert!(stored.snapshot().1 <= global.peak() && global.peak() <= cap_mib * MIB);
-+    assert_eq!(groups_admitted + global.rejections(), EPOCHS * tracks);
++    if let Some(pool) = &pool {
++        assert_eq!(pool.free_blocks() * BLOCK, cap_mib * MIB);
++    }
++    assert!(stored.snapshot().1 <= cap_mib * MIB);
++    if !backing_only {
++        assert!(stored.snapshot().1 <= global.peak() && global.peak() <= cap_mib * MIB);
++    }
++    assert_eq!(
++        groups_admitted + global.rejections() + backing_refusals,
++        EPOCHS * tracks
++    );
 +    println!(
 +        "{}",
 +        json!({
-+            "mode": args[0], "cap_mib": cap_mib, "layout": args[2], "session_policy":args[3],
++            "fixed_pool":fixed, "backing_refusals":backing_refusals, "block_bytes":BLOCK, "mode": args[0], "cap_mib": cap_mib, "layout": args[2], "session_policy":args[3],
 +            "tracks": tracks, "prompt_readers":PAIRS, "delayed_readers":PAIRS, "epochs":EPOCHS,
 +            "groups_admitted":groups_admitted, "global_rejections":global.rejections(), "groups_offered":EPOCHS*tracks,
 +            "prompt_reads":prompt_reads, "prompt_opportunities":EPOCHS*PAIRS,

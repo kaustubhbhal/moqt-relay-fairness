@@ -1,0 +1,13 @@
+{
+  "base": "3b2b584b47e4a18f3a6bf48dc9a665c736743443",
+  "patch_sha256": "6365af66e6120e31551bcf8da3e182fd200e8a48ed3a3bc60401768677e25c26",
+  "binary_sha256": "e9b6acca557d879b064c1a04a3bf41cae426992dfb62b6f44756a0c5a9ee1245",
+  "platform": "macOS-15.3.1-arm64-arm-64bit-Mach-O",
+  "machine": "arm64",
+  "logical_cpus": 10,
+  "release_debug_override": "0",
+  "rustc": "rustc 1.90.0 (1159e78c4 2025-09-14)",
+  "repetitions": 3,
+  "shuffle_seed": 4251,
+  "fixed_pool": true
+}

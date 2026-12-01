@@ -34,6 +34,7 @@ def run_case(binary, case):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--fixed-pool", action="store_true", help="use preallocated, finite payload backing and include a backing-only control")
     parser.add_argument("--source", type=Path, required=True, help="built variant's patched source checkout")
     parser.add_argument("--target-dir", type=Path, help="optional shared Cargo build cache")
     parser.add_argument("--out", type=Path, required=True, help="new results directory")
@@ -57,16 +58,18 @@ def main():
                 "platform":platform.platform(), "machine":platform.machine(), "logical_cpus":os.cpu_count(),
                 "release_debug_override":os.environ.get("CARGO_PROFILE_RELEASE_DEBUG"),
                 "rustc":subprocess.check_output(["rustc", "+1.90.0", "--version"], text=True).strip(),
-                "repetitions":3, "shuffle_seed":4251}
+                "repetitions":3, "shuffle_seed":4251, "fixed_pool":args.fixed_pool}
     (args.out / "environment.json").write_text(json.dumps(metadata, indent=2) + "\n")
-    cases = list(itertools.product(("group", "object"), ("64", "128"), ("shared", "distinct"), ("unlimited", "bounded")))
+    modes = ("backing", "group", "object") if args.fixed_pool else ("group", "object")
+    cases = list(itertools.product(modes, ("64", "128"), ("shared", "distinct"), ("unlimited", "bounded")))
     rng = random.Random(metadata["shuffle_seed"])
     with (args.out / "trials.jsonl").open("x") as raw, (args.out / "trials.csv").open("x", newline="") as table:
         writer = None
         for rep in range(1, metadata["repetitions"] + 1):
             rng.shuffle(cases)
             for case in cases:
-                result = run_case(binary, case)
+                arguments = (*case, "fixed-pool") if args.fixed_pool else case
+                result = run_case(binary, arguments)
                 result["repeat"] = rep
                 raw.write(json.dumps(result, separators=(",", ":")) + "\n")
                 raw.flush()
