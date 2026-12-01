@@ -83,6 +83,11 @@ struct SubscribeArgs {
     extra_track_clients: usize,
     #[arg(long, default_value_t = 0)]
     client_offset: usize,
+    /// Route exactly one client through a separate test link.
+    #[arg(long, requires = "alternate_relay")]
+    alternate_client: Option<usize>,
+    #[arg(long, requires = "alternate_client")]
+    alternate_relay: Option<Url>,
     #[arg(long, default_value_t = 0)]
     stall_clients: usize,
     #[arg(long, default_value_t = 5.0)]
@@ -439,7 +444,13 @@ async fn receive(
         }
     }
 }
-async fn subscriber(args: SubscribeArgs, index: usize) -> Result<()> {
+async fn subscriber(mut args: SubscribeArgs, index: usize) -> Result<()> {
+    if args.alternate_client == Some(args.client_offset + index) {
+        args.common.relay = args
+            .alternate_relay
+            .clone()
+            .context("missing alternate relay")?;
+    }
     if args.tracks > 1 {
         return subscriber_multitrack(args, index).await;
     }

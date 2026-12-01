@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Run real MoQT publisher/relay/subscribers on loopback and retain evidence."""
+from loopback_link import ViewerLink
 import argparse
 from datetime import datetime, timezone
 import hashlib
@@ -89,6 +90,7 @@ def main():
     p.add_argument("--bitrate", type=int, default=4_000_000)
     p.add_argument("--fps", type=int, default=30)
     p.add_argument("--frame-subgroups", action="store_true")
+    p.add_argument("--viewer-link-mbps", type=float, help="limit the last local viewer downstream")
     p.add_argument("--frame-file", type=Path)
     p.add_argument("--group-frames", type=int, default=30)
     p.add_argument("--tracks", type=int, default=1)
@@ -146,6 +148,8 @@ def main():
         p.error("skip requires a subgroup age, delivery-timeout permission, and reset-aware client")
     if args.egress_mbps is not None and args.egress_burst_bytes < 65536:
         p.error("egress-burst-bytes must be at least 65536")
+    if args.viewer_link_mbps is not None and not 0 < args.viewer_link_mbps <= 1000:
+        p.error("viewer link must be in (0, 1000] Mbit/s")
     relay = (args.relay_binary or ROOT / "vendor/moq-rs/target/release/moq-relay-ietf").resolve()
     load = (args.load_binary or ROOT / "target/release/moqt-load").resolve()
     for executable in (relay, load):
@@ -179,6 +183,10 @@ def main():
                         "--stream-receive-window", str(args.stream_receive_window),
                         "--max-uni-streams", str(args.max_uni_streams)],
     }
+    viewer_link = ViewerLink(port, args.viewer_link_mbps) if args.viewer_link_mbps is not None else None
+    if viewer_link:
+        commands["subscribers"] += ["--alternate-client",str(args.clients-1),
+                                    "--alternate-relay",f"moqt://127.0.0.1:{viewer_link.port}"]
     if args.frame_subgroups:
         commands["publisher"].append("--frame-subgroups")
     if args.frame_file is not None:
@@ -282,6 +290,8 @@ def main():
             return False
 
     try:
+        if viewer_link:
+            viewer_link.start()
         launch("relay")
         wait_until(relay_ready, "relay metrics endpoint")
         launch("publisher")
@@ -303,12 +313,17 @@ def main():
         if {e.get("client") for e in records if e.get("type") == "complete"} != set(range(args.clients)):
             raise RuntimeError("missing subscriber completion records")
         validate_observation_duration(records, args.duration)
+        if viewer_link and (viewer_link.error or not viewer_link.stats["forwarded_udp_bytes"]):
+            raise RuntimeError(f"viewer link failed: {viewer_link.error}")
         manifest["status"] = "complete"
     except BaseException as exc:
         manifest["status"] = "failed"
         manifest["error"] = str(exc)
         raise
     finally:
+        if viewer_link and viewer_link.ident is not None:
+            viewer_link.finish()
+            manifest["viewer_link"] = {**viewer_link.stats,"client":args.clients-1,"error":viewer_link.error}
         manifest["observed_exit_codes"] = {name: proc.poll() for name, proc in processes.items()}
         manifest["intentional_cleanup"] = [name for name, proc in processes.items() if proc.poll() is None]
         for proc in processes.values():
