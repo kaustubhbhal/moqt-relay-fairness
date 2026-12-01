@@ -35,6 +35,7 @@ class IceIsolationTests(unittest.TestCase):
         self.assertEqual(flags[flags.index("--scheduler") + 1], "drr")
         self.assertEqual(options["track_priorities"], [0, 128, 128, 128])
         for bad in [{"MOQT_APPLICATION_MBPS": "nan"}, {"MOQT_SCHEDULER": "drr"},
+                    {"MOQT_GLOBAL_RESERVATION": "unknown"}, {"MOQT_GLOBAL_RESERVATION": "object"},
                     {"MOQT_SESSION_BUFFER_BYTES": "10"}, {"MOQT_TRACKS": "0"},
                     {"MOQT_TRACKS": "2", "MOQT_TRACK_BITRATES": "4000000"},
                     {"MOQT_ALLOW_POLICY_TERMINATION": "yes"}]:

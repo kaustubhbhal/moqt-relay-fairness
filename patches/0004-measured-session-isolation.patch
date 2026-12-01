@@ -2848,6 +2848,53 @@ index df937a4..314710d 100644
 +    .await
 +    .unwrap();
 +}
+diff --git a/moq-transport/src/session/subscribe.rs b/moq-transport/src/session/subscribe.rs
+index 54acccb..d630509 100644
+--- a/moq-transport/src/session/subscribe.rs
++++ b/moq-transport/src/session/subscribe.rs
+@@ -558,7 +558,13 @@ impl SubscribeRecv {
+ 
+     pub fn error(mut self, err: ServeError) -> Result<(), ServeError> {
+         if let Some(writer) = self.writer.take() {
+-            writer.close(err.clone())?;
++            // A data stream can reset before PUBLISH_DONE reaches the control
++            // stream. A dropped media reader must not suppress the peer status
++            // or propagate a local cancellation to unrelated subscriptions.
++            match writer.close(err.clone()) {
++                Ok(()) | Err(ServeError::Cancel) => {}
++                Err(other) => return Err(other),
++            }
+         }
+ 
+         let state = self.state.lock();
+@@ -908,6 +914,27 @@ mod tests {
+         assert_eq!(subscribe.closed().await, Ok(()));
+     }
+ 
++    #[tokio::test]
++    async fn control_status_survives_a_dropped_media_reader() {
++        let rid = crate::session::RequestId::new(0, 100, 100, 0);
++        let subscriber = crate::session::Subscriber::new(
++            crate::session::Queue::default(),
++            crate::session::Queue::default(),
++            None,
++            rid,
++            crate::session::PendingRequests::default(),
++            crate::session::SessionId::generate(),
++        );
++        let (writer, reader) =
++            serve::Track::new(TrackNamespace::from_utf8_path("test"), "track").produce();
++        let (subscribe, recv) =
++            Subscribe::new_with_params(subscriber, 1, writer, KeyValuePairs::default()).unwrap();
++
++        drop(reader);
++        recv.error(ServeError::Closed(6)).unwrap();
++        assert_eq!(subscribe.closed().await, Err(ServeError::Closed(6)));
++    }
++
+     #[tokio::test]
+     async fn closed_returns_error_for_non_track_ended() {
+         let rid = crate::session::RequestId::new(0, 100, 100, 0);
 diff --git a/moq-transport/src/session/subscribed.rs b/moq-transport/src/session/subscribed.rs
 index 68518b9..8873c4e 100644
 --- a/moq-transport/src/session/subscribed.rs

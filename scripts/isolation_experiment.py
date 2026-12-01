@@ -161,8 +161,8 @@ def main():
     p.add_argument("--duration", type=float, default=15)
     p.add_argument("--warmup", type=float, default=3)
     p.add_argument("--application-mbps", type=float)
-    p.add_argument("--session-buffer-bytes", type=int, default=2_097_152)
-    p.add_argument("--global-buffer-bytes", type=int, default=8_388_608)
+    p.add_argument("--session-buffer-bytes", type=int)
+    p.add_argument("--global-buffer-bytes", type=int)
     p.add_argument("--max-group-bytes", type=int, default=524_288)
     p.add_argument("--stall-clients", type=int)
     p.add_argument("--stall-after", type=float, default=3)
@@ -180,6 +180,10 @@ def main():
         p.error("positive repeats and warmup below duration required")
     args.out.mkdir(parents=True, exist_ok=False)
     combined = args.suite == "combined"
+    if args.session_buffer_bytes is None:
+        args.session_buffer_bytes = 48 * 1024**2 if combined else 2_097_152
+    if args.global_buffer_bytes is None:
+        args.global_buffer_bytes = 48 * 1024**2 if combined else 8_388_608
     bandwidth = args.suite in ("bandwidth", "combined")
     tracks = args.tracks if args.tracks is not None else (4 if bandwidth else 1)
     extra = args.extra_track_clients if args.extra_track_clients is not None else (1 if bandwidth else 0)
@@ -188,7 +192,11 @@ def main():
     receive = args.receive_window if args.receive_window is not None else (8_388_608 if bandwidth else 65_536)
     stream_receive = args.stream_receive_window if args.stream_receive_window is not None else (2_097_152 if bandwidth else 32_768)
     streams = args.max_uni_streams if args.max_uni_streams is not None else (64 if bandwidth else 1)
-    policies = (["fifo", "drr"] if combined else ["baseline", "drr"]) if bandwidth else ["baseline", "bounded"]
+    policies = {
+        "combined": ["fifo", "drr"],
+        "bandwidth": ["baseline", "drr"],
+        "memory": ["baseline", "bounded"],
+    }[args.suite]
     rng = random.Random(args.seed)
     schedule = []
     for rep in range(1, args.repeats + 1):
