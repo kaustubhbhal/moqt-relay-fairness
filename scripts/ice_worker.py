@@ -123,6 +123,23 @@ def experiment_options(environment, clients):
         if name == "track_priorities" and any(not 0 <= value <= 255 for value in values):
             raise ValueError("Per-track priorities must be bytes")
         options[name] = values
+    timeout = int(environment.get("MOQT_DELIVERY_TIMEOUT_MS", "0"))
+    age = int(environment.get("MOQT_MAX_SUBGROUP_AGE_MS", "0"))
+    action = environment.get("MOQT_SUBGROUP_TIMEOUT_ACTION", "terminate")
+    if min(timeout, age) < 0 or action not in ("terminate", "skip", "latest"):
+        raise ValueError("invalid subgroup expiry configuration")
+    if action != "terminate" and not (timeout and age):
+        raise ValueError("live forwarding requires a delivery timeout and group age")
+    if age:
+        relay_flags += ["--max-subgroup-age-ms", str(age), "--subgroup-timeout-action", action]
+    use_subgroups = environment.get("MOQT_FRAME_SUBGROUPS", "0")
+    if use_subgroups not in ("0", "1"):
+        raise ValueError("MOQT_FRAME_SUBGROUPS must be 0 or 1")
+    options.update(delivery_timeout_ms=timeout, max_subgroup_age_ms=age,
+                   subgroup_timeout_action=action, frame_subgroups=use_subgroups=="1")
+    if "MOQT_FRAME_FILE" in environment:
+        frame_file = Path(environment["MOQT_FRAME_FILE"]).resolve()
+        options.update(frame_file=str(frame_file), frame_sha256=hashlib.sha256(frame_file.read_bytes()).hexdigest())
     allow = environment.get("MOQT_ALLOW_POLICY_TERMINATION", "0")
     if allow not in ("0", "1"):
         raise ValueError("MOQT_ALLOW_POLICY_TERMINATION must be 0 or 1")
@@ -276,14 +293,19 @@ class Worker:
                 time.sleep(1)
 
     def common(self, mode, duration):
-        return [self.binaries["load_binary"], mode,
+        command = [self.binaries["load_binary"], mode,
                 "--relay", f"moqt://{self.host}:4443", "--tls-root",
                 str(self.run / "certs/cert.pem"), "--namespace", "experiment",
                 "--duration", f"{duration:g}"]
+        if self.options.get("frame_file"):
+            command += ["--frame-file", self.options["frame_file"]]
+        return command
 
     def publisher(self):
         self.wait_marker("relay.ready")
         command = self.common("publish", self.duration + self.startup_timeout + 30)
+        if self.options["frame_subgroups"]:
+            command.append("--frame-subgroups")
         for name in ("bitrate", "fps", "group_frames"):
             command += ["--" + name.replace("_", "-"), str(self.options[name])]
         if self.options["tracks"] != 1:
@@ -321,6 +343,8 @@ class Worker:
         if self.options["tracks"] != 1 or self.options["extra_track_clients"]:
             command += ["--tracks", str(self.options["tracks"]),
                         "--extra-track-clients", str(self.options["extra_track_clients"])]
+        if self.options["delivery_timeout_ms"]:
+            command += ["--delivery-timeout-ms", str(self.options["delivery_timeout_ms"]), "--allow-subgroup-reset"]
         if self.options["allow_policy_termination"]:
             command += ["--allow-policy-termination"]
         self.start(command)

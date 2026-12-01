@@ -5,6 +5,7 @@ import copy
 import json
 from pathlib import Path
 
+from live_delivery import evaluate_tracks
 from isolation_experiment import read_events, summarize_records
 
 
@@ -62,6 +63,8 @@ def analyze_run(run, warmup=3, clocks_verified=False):
                                    config.get("tracks", 1), clocks_verified)
     result["configuration"] = config
     result["binary_sha256"] = metadata["relay"]["binaries"]["binary_sha256"]
+    if clocks_verified and config.get("frame_file") and config["tracks"] > 1:
+        result["live_tracks"] = evaluate_tracks(result, records, warmup)
     result["run_directory"] = str(run.resolve())
     result["peak_relay_rss_bytes"] = max((x["rss_bytes"] for x in read_events(run / "relay/process.jsonl")), default=None)
     peaks = {}

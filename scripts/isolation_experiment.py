@@ -101,7 +101,7 @@ def summarize_records(records, clients, duration, warmup=3.0, source_tracks=1):
             "window_seconds": duration - warmup, "warmup_seconds": warmup}
 
 
-def summarize_run(directory, warmup=3):
+def summarize_run(directory, warmup=3, save=True):
     directory = Path(directory)
     manifest = json.loads((directory / "manifest.json").read_text())
     if manifest["status"] != "complete":
@@ -137,7 +137,8 @@ def summarize_run(directory, warmup=3):
     result["resource_metric_maxima"] = peaks
     result["run_directory"] = str(directory)
     result["config"] = config
-    (directory / "isolation-summary.json").write_text(json.dumps(result, indent=2) + "\n")
+    if save:
+        (directory / "isolation-summary.json").write_text(json.dumps(result, indent=2) + "\n")
     return result
 
 

@@ -1,0 +1,40 @@
+{
+  "seed": 4251,
+  "fresh_ms": 150,
+  "max_gap_ms": 500,
+  "min_fps": 4,
+  "warmup": 2,
+  "fixture_sha256": "7a44e41fb7babf66272ba58f44df428216146f51868389c86edd3a9385214815",
+  "runs": [
+    {
+      "case": "link-latest",
+      "repeat": 1,
+      "directory": "link-latest-r1"
+    },
+    {
+      "case": "link-drr",
+      "repeat": 1,
+      "directory": "link-drr-r1"
+    },
+    {
+      "case": "link-latest",
+      "repeat": 2,
+      "directory": "link-latest-r2"
+    },
+    {
+      "case": "link-drr",
+      "repeat": 2,
+      "directory": "link-drr-r2"
+    },
+    {
+      "case": "link-latest",
+      "repeat": 3,
+      "directory": "link-latest-r3"
+    },
+    {
+      "case": "link-drr",
+      "repeat": 3,
+      "directory": "link-drr-r3"
+    }
+  ]
+}
