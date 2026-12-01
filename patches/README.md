@@ -29,3 +29,7 @@ Expiry uses the existing subscription terminal path and stream-reset guards. It 
 ## Measured session isolation
 
 Apply `0004-measured-session-isolation.patch` alone to the pinned upstream revision. It includes DRR, group and Object admission modes, received-payload gauges, the control-status fix, and the finite storage replay. The [experiment guide](../docs/final-experiments.md) gives the build command, exact configurations and raw measurements.
+
+## Live forwarding
+
+Use cumulative `0005-live-group-admission.patch` on the pinned upstream revision to enable opt-in newest-subgroup admission. The [live delivery guide](../docs/live-under-overload.md) covers the policy, workload and source layout required for the measured result.

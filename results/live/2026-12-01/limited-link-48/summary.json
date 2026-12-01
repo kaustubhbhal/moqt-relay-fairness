@@ -1,0 +1,335 @@
+[
+  {
+    "case": "link-latest",
+    "repeat": 1,
+    "directory": "link-latest-r1",
+    "passes": true,
+    "tracks": [
+      {
+        "client": 0,
+        "track": "track-0",
+        "active_seconds": 10.0,
+        "fresh_frames": 79,
+        "fresh_fps": 7.9,
+        "active_time_with_frame_within_150ms": 0.829901,
+        "max_gap_ms": 156.109,
+        "p99_fresh_frame_age_ms": 73.105,
+        "post_resume_ms": null,
+        "passes": true
+      },
+      {
+        "client": 0,
+        "track": "track-1",
+        "active_seconds": 10.0,
+        "fresh_frames": 79,
+        "fresh_fps": 7.9,
+        "active_time_with_frame_within_150ms": 0.8058739,
+        "max_gap_ms": 156.154,
+        "p99_fresh_frame_age_ms": 74.07,
+        "post_resume_ms": null,
+        "passes": true
+      },
+      {
+        "client": 0,
+        "track": "track-2",
+        "active_seconds": 10.0,
+        "fresh_frames": 79,
+        "fresh_fps": 7.9,
+        "active_time_with_frame_within_150ms": 0.7861697,
+        "max_gap_ms": 154.946,
+        "p99_fresh_frame_age_ms": 78.158,
+        "post_resume_ms": null,
+        "passes": true
+      },
+      {
+        "client": 0,
+        "track": "track-3",
+        "active_seconds": 10.0,
+        "fresh_frames": 79,
+        "fresh_fps": 7.9,
+        "active_time_with_frame_within_150ms": 0.8016192,
+        "max_gap_ms": 158.662,
+        "p99_fresh_frame_age_ms": 75.917,
+        "post_resume_ms": null,
+        "passes": true
+      },
+      {
+        "client": 1,
+        "track": "track-0",
+        "active_seconds": 10.0,
+        "fresh_frames": 232,
+        "fresh_fps": 23.2,
+        "active_time_with_frame_within_150ms": 0.9958254,
+        "max_gap_ms": 74.19,
+        "p99_fresh_frame_age_ms": 71.269,
+        "post_resume_ms": null,
+        "passes": true
+      },
+      {
+        "client": 2,
+        "track": "track-0",
+        "active_seconds": 10.0,
+        "fresh_frames": 241,
+        "fresh_fps": 24.1,
+        "active_time_with_frame_within_150ms": 0.9989936,
+        "max_gap_ms": 78.506,
+        "p99_fresh_frame_age_ms": 73.826,
+        "post_resume_ms": null,
+        "passes": true
+      },
+      {
+        "client": 3,
+        "track": "track-0",
+        "active_seconds": 10.0,
+        "fresh_frames": 109,
+        "fresh_fps": 10.9,
+        "active_time_with_frame_within_150ms": 0.6125673,
+        "max_gap_ms": 109.093,
+        "p99_fresh_frame_age_ms": 112.13,
+        "post_resume_ms": null,
+        "passes": true
+      }
+    ],
+    "terminations": 0,
+    "jain": 0.9014451668291287,
+    "total_mbps": 11.9728544,
+    "timely_mbps": 11.9728544,
+    "rss_peak": 23756800,
+    "stored_peak": 116662.0,
+    "publisher_fps": {
+      "track-0": 30.021194963644334,
+      "track-1": 30.021194963644334,
+      "track-2": 30.021194963644334,
+      "track-3": 30.021194963644334
+    }
+  },
+  {
+    "case": "link-drr",
+    "repeat": 1,
+    "directory": "link-drr-r1",
+    "passes": false,
+    "run_exit_code": 1
+  },
+  {
+    "case": "link-latest",
+    "repeat": 2,
+    "directory": "link-latest-r2",
+    "passes": true,
+    "tracks": [
+      {
+        "client": 0,
+        "track": "track-0",
+        "active_seconds": 10.0,
+        "fresh_frames": 80,
+        "fresh_fps": 8.0,
+        "active_time_with_frame_within_150ms": 0.8227125,
+        "max_gap_ms": 155.14,
+        "p99_fresh_frame_age_ms": 68.287,
+        "post_resume_ms": null,
+        "passes": true
+      },
+      {
+        "client": 0,
+        "track": "track-1",
+        "active_seconds": 10.0,
+        "fresh_frames": 79,
+        "fresh_fps": 7.9,
+        "active_time_with_frame_within_150ms": 0.8031182,
+        "max_gap_ms": 156.28,
+        "p99_fresh_frame_age_ms": 79.011,
+        "post_resume_ms": null,
+        "passes": true
+      },
+      {
+        "client": 0,
+        "track": "track-2",
+        "active_seconds": 10.0,
+        "fresh_frames": 79,
+        "fresh_fps": 7.9,
+        "active_time_with_frame_within_150ms": 0.8012991,
+        "max_gap_ms": 159.688,
+        "p99_fresh_frame_age_ms": 78.242,
+        "post_resume_ms": null,
+        "passes": true
+      },
+      {
+        "client": 0,
+        "track": "track-3",
+        "active_seconds": 10.0,
+        "fresh_frames": 79,
+        "fresh_fps": 7.9,
+        "active_time_with_frame_within_150ms": 0.7905102,
+        "max_gap_ms": 153.242,
+        "p99_fresh_frame_age_ms": 77.695,
+        "post_resume_ms": null,
+        "passes": true
+      },
+      {
+        "client": 1,
+        "track": "track-0",
+        "active_seconds": 10.0,
+        "fresh_frames": 238,
+        "fresh_fps": 23.8,
+        "active_time_with_frame_within_150ms": 0.9960261,
+        "max_gap_ms": 72.218,
+        "p99_fresh_frame_age_ms": 72.539,
+        "post_resume_ms": null,
+        "passes": true
+      },
+      {
+        "client": 2,
+        "track": "track-0",
+        "active_seconds": 10.0,
+        "fresh_frames": 231,
+        "fresh_fps": 23.1,
+        "active_time_with_frame_within_150ms": 0.9988702,
+        "max_gap_ms": 72.573,
+        "p99_fresh_frame_age_ms": 73.435,
+        "post_resume_ms": null,
+        "passes": true
+      },
+      {
+        "client": 3,
+        "track": "track-0",
+        "active_seconds": 10.0,
+        "fresh_frames": 114,
+        "fresh_fps": 11.4,
+        "active_time_with_frame_within_150ms": 0.6338601,
+        "max_gap_ms": 139.945,
+        "p99_fresh_frame_age_ms": 119.0,
+        "post_resume_ms": null,
+        "passes": true
+      }
+    ],
+    "terminations": 0,
+    "jain": 0.9060808089847421,
+    "total_mbps": 11.999519999999999,
+    "timely_mbps": 11.999519999999999,
+    "rss_peak": 26886144,
+    "stored_peak": 116662.0,
+    "publisher_fps": {
+      "track-0": 30.01901404349515,
+      "track-1": 30.01901404349515,
+      "track-2": 30.01901404349515,
+      "track-3": 30.01901404349515
+    }
+  },
+  {
+    "case": "link-drr",
+    "repeat": 2,
+    "directory": "link-drr-r2",
+    "passes": false,
+    "run_exit_code": 1
+  },
+  {
+    "case": "link-latest",
+    "repeat": 3,
+    "directory": "link-latest-r3",
+    "passes": true,
+    "tracks": [
+      {
+        "client": 0,
+        "track": "track-0",
+        "active_seconds": 10.0,
+        "fresh_frames": 81,
+        "fresh_fps": 8.1,
+        "active_time_with_frame_within_150ms": 0.8651721,
+        "max_gap_ms": 158.311,
+        "p99_fresh_frame_age_ms": 69.494,
+        "post_resume_ms": null,
+        "passes": true
+      },
+      {
+        "client": 0,
+        "track": "track-1",
+        "active_seconds": 10.0,
+        "fresh_frames": 81,
+        "fresh_fps": 8.1,
+        "active_time_with_frame_within_150ms": 0.8084777,
+        "max_gap_ms": 159.983,
+        "p99_fresh_frame_age_ms": 77.938,
+        "post_resume_ms": null,
+        "passes": true
+      },
+      {
+        "client": 0,
+        "track": "track-2",
+        "active_seconds": 10.0,
+        "fresh_frames": 82,
+        "fresh_fps": 8.2,
+        "active_time_with_frame_within_150ms": 0.838287,
+        "max_gap_ms": 153.186,
+        "p99_fresh_frame_age_ms": 70.264,
+        "post_resume_ms": null,
+        "passes": true
+      },
+      {
+        "client": 0,
+        "track": "track-3",
+        "active_seconds": 10.0,
+        "fresh_frames": 81,
+        "fresh_fps": 8.1,
+        "active_time_with_frame_within_150ms": 0.8273025,
+        "max_gap_ms": 160.845,
+        "p99_fresh_frame_age_ms": 77.258,
+        "post_resume_ms": null,
+        "passes": true
+      },
+      {
+        "client": 1,
+        "track": "track-0",
+        "active_seconds": 10.0,
+        "fresh_frames": 226,
+        "fresh_fps": 22.6,
+        "active_time_with_frame_within_150ms": 0.9963575,
+        "max_gap_ms": 72.197,
+        "p99_fresh_frame_age_ms": 71.256,
+        "post_resume_ms": null,
+        "passes": true
+      },
+      {
+        "client": 2,
+        "track": "track-0",
+        "active_seconds": 10.0,
+        "fresh_frames": 235,
+        "fresh_fps": 23.5,
+        "active_time_with_frame_within_150ms": 0.9990533,
+        "max_gap_ms": 76.722,
+        "p99_fresh_frame_age_ms": 67.869,
+        "post_resume_ms": null,
+        "passes": true
+      },
+      {
+        "client": 3,
+        "track": "track-0",
+        "active_seconds": 10.0,
+        "fresh_frames": 114,
+        "fresh_fps": 11.4,
+        "active_time_with_frame_within_150ms": 0.6412794,
+        "max_gap_ms": 106.566,
+        "p99_fresh_frame_age_ms": 110.481,
+        "post_resume_ms": null,
+        "passes": true
+      }
+    ],
+    "terminations": 0,
+    "jain": 0.9003121081975084,
+    "total_mbps": 11.99952,
+    "timely_mbps": 11.99952,
+    "rss_peak": 26787840,
+    "stored_peak": 116662.0,
+    "publisher_fps": {
+      "track-0": 30.022543928235713,
+      "track-1": 30.022543928235713,
+      "track-2": 30.022543928235713,
+      "track-3": 30.022543928235713
+    }
+  },
+  {
+    "case": "link-drr",
+    "repeat": 3,
+    "directory": "link-drr-r3",
+    "passes": false,
+    "run_exit_code": 1
+  }
+]

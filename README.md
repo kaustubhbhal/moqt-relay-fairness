@@ -1,5 +1,7 @@
 # MoQT relay fairness
 
+The [live delivery results](docs/live-under-overload.md) show how the latest-subgroup policy kept every tested viewer receiving verified current video under overload, including a viewer on a 2 Mbit/s link. The guide includes the source packaging requirement, failed controls, and reproduction commands.
+
 This branch measures shared media bytes inside the relay and tests Object-level admission alongside per-session DRR. The [final experiment guide](docs/final-experiments.md) explains the implementation, the fixed-memory and real-QUIC results, and how to reproduce them. The [ownership diagram](docs/relay-memory.md) shows what each connection can keep alive.
 
 For a detailed takeover guide, see the [team handoff](docs/team-handoff.md), including implementation details, reproducible experiments, known limitations, and the Report II feedback on architecture diagrams and real memory pressure.
