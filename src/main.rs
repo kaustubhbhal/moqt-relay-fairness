@@ -32,6 +32,11 @@ enum Command {
 }
 #[derive(Args, Clone)]
 struct Common {
+    /// Length-prefixed independently decodable JPEG frames shared by both endpoints.
+    #[arg(long)]
+    frame_file: Option<PathBuf>,
+    #[arg(skip)]
+    frames: Arc<[Bytes]>,
     #[arg(long, default_value = "moqt://127.0.0.1:4443")]
     relay: Url,
     #[arg(long)]
@@ -118,17 +123,53 @@ fn duration(value: f64) -> Result<Duration> {
     );
     Duration::try_from_secs_f64(value).context("invalid duration")
 }
+impl Common {
+    fn load_frames(&mut self) -> Result<()> {
+        let Some(path) = &self.frame_file else {
+            return Ok(());
+        };
+        let mut data = Bytes::from(std::fs::read(path)?);
+        let mut frames = Vec::new();
+        while !data.is_empty() {
+            ensure!(data.len() >= 4, "truncated frame length");
+            let len = u32::from_be_bytes(data.split_to(4)[..].try_into()?) as usize;
+            ensure!(len > 0 && len <= data.len(), "invalid frame length");
+            let frame = data.split_to(len);
+            ensure!(
+                frame.starts_with(&[0xff, 0xd8]) && frame.ends_with(&[0xff, 0xd9]),
+                "invalid JPEG fixture"
+            );
+            frames.push(frame);
+        }
+        ensure!(!frames.is_empty(), "empty frame fixture");
+        self.frames = frames.into();
+        Ok(())
+    }
+}
+
+fn frame_at(frames: &[Bytes], seq: u64) -> &[u8] {
+    if frames.is_empty() {
+        return &[];
+    }
+    &frames[(seq % frames.len() as u64) as usize]
+}
+
 const HEADER: usize = 32;
-fn payload(seq: u64, sent: u64, size: usize) -> Result<Bytes> {
+fn payload(seq: u64, sent: u64, size: usize, frame: &[u8]) -> Result<Bytes> {
     ensure!(size >= HEADER, "object too small for experiment header");
     let mut p = vec![0xa5; size];
     p[..8].copy_from_slice(b"MOQEXP01");
     p[8..16].copy_from_slice(&seq.to_be_bytes());
     p[16..24].copy_from_slice(&sent.to_be_bytes());
     p[24..32].copy_from_slice(&(size as u64).to_be_bytes());
+    ensure!(
+        frame.len() <= size - HEADER,
+        "frame exceeds target Object size"
+    );
+    p[HEADER..HEADER + frame.len()].copy_from_slice(frame);
     Ok(Bytes::from(p))
 }
-fn parse_payload(p: &[u8]) -> Result<(u64, u64)> {
+fn parse_payload(p: &[u8], frames: &[Bytes]) -> Result<(u64, u64)> {
     ensure!(
         p.len() >= HEADER && &p[..8] == b"MOQEXP01",
         "invalid experiment payload header"
@@ -140,8 +181,13 @@ fn parse_payload(p: &[u8]) -> Result<(u64, u64)> {
         size == p.len() as u64,
         "truncated or oversized experiment payload"
     );
+    let frame = frame_at(frames, seq);
     ensure!(
-        p[HEADER..].iter().all(|b| *b == 0xa5),
+        p[HEADER..].starts_with(frame),
+        "received frame differs from source"
+    );
+    ensure!(
+        p[HEADER + frame.len()..].iter().all(|b| *b == 0xa5),
         "experiment payload corrupt"
     );
     Ok((seq, sent))
@@ -316,7 +362,12 @@ async fn publish(args: PublishArgs) -> Result<()> {
                 groups[i]
                     .as_mut()
                     .context("missing subgroup")?
-                    .write(payload(seq, sent, sizes[i])?)?;
+                    .write(payload(
+                        seq,
+                        sent,
+                        sizes[i],
+                        frame_at(&args.common.frames, seq),
+                    )?)?;
                 emit(
                     json!({"type":"published","track":track_name(args.tracks,i),"track_index":i,
                     "seq":seq,"bytes":sizes[i],"sent_unix_us":sent}),
@@ -344,6 +395,7 @@ async fn receive(
     cohort: &str,
     allow_reset: bool,
     track: &str,
+    frames: &[Bytes],
 ) -> Result<()> {
     let mut subgroups = match reader.mode().await? {
         TrackReaderMode::Subgroups(s) => s,
@@ -368,9 +420,9 @@ async fn receive(
                             Err(error) => return Err(error.into()),
                         };
                         let received=unix_us()?;
-                        let (seq,sent)=parse_payload(&bytes)?;
+                        let (seq,sent)=parse_payload(&bytes,frames)?;
                         let latency=(received as i128-sent as i128) as f64/1000.0;
-                        emit(json!({"type":"object","client":client,"cohort":cohort,"track":track,"seq":seq,"bytes":bytes.len(),"sent_unix_us":sent,"received_unix_us":received,"latency_ms":latency}))?;
+                        emit(json!({"type":"object","client":client,"cohort":cohort,"track":track,"seq":seq,"bytes":bytes.len(),"media_bytes":frame_at(frames,seq).len(),"sent_unix_us":sent,"received_unix_us":received,"latency_ms":latency}))?;
                     }
                     Ok::<_,anyhow::Error>(())
                 });
@@ -463,7 +515,14 @@ async fn subscriber(args: SubscribeArgs, index: usize) -> Result<()> {
     let mut terminal_deadline = measurement_end;
     let mut delivery_error = None;
     let mut termination_code = None;
-    let receiver = receive(reader, client, cohort, args.allow_subgroup_reset, "video");
+    let receiver = receive(
+        reader,
+        client,
+        cohort,
+        args.allow_subgroup_reset,
+        "video",
+        &args.common.frames,
+    );
     tokio::pin!(receiver);
     tokio::pin!(drive);
     loop {
@@ -629,6 +688,7 @@ async fn subscriber_multitrack(args: SubscribeArgs, index: usize) -> Result<()> 
             name,
             args.allow_subgroup_reset,
             args.allow_policy_termination,
+            &args.common.frames,
         ));
     }
     let mut terminated = Vec::new();
@@ -663,8 +723,9 @@ async fn monitor_track(
     name: String,
     allow_reset: bool,
     allow_termination: bool,
+    frames: &[Bytes],
 ) -> Result<(String, u64)> {
-    let receiver = receive(reader, client, cohort, allow_reset, &name);
+    let receiver = receive(reader, client, cohort, allow_reset, &name, frames);
     tokio::pin!(receiver);
     let mut delivery_error = None;
     let mut deadline = None;
@@ -761,8 +822,12 @@ async fn main() -> Result<()> {
         .with_writer(io::stderr)
         .init();
     match Cli::parse().command {
-        Command::Publish(args) => publish(args).await,
-        Command::Subscribe(args) => {
+        Command::Publish(mut args) => {
+            args.common.load_frames()?;
+            publish(args).await
+        }
+        Command::Subscribe(mut args) => {
+            args.common.load_frames()?;
             ensure!(
                 args.clients > 0
                     && args.stall_clients <= args.clients
@@ -845,17 +910,26 @@ mod tests {
         assert_eq!(policy_termination_code(&Ok(())), None);
     }
     #[test]
+    fn frame_verification_checks_the_sequence_selected_image_and_padding() {
+        let frames = [Bytes::from_static(b"left"), Bytes::from_static(b"right")];
+        let p = payload(3, 99, 80, frame_at(&frames, 3)).unwrap();
+        assert_eq!(parse_payload(&p, &frames).unwrap(), (3, 99));
+        assert!(parse_payload(&p, &frames[..1]).is_err());
+        assert!(payload(3, 99, HEADER, b"right").is_err());
+    }
+
+    #[test]
     fn payload_roundtrip_and_damage_detection() {
-        let original = payload(42, 123456789, 4096).unwrap();
-        assert_eq!(parse_payload(&original).unwrap(), (42, 123456789));
-        assert!(parse_payload(&original[..4095]).is_err());
+        let original = payload(42, 123456789, 4096, &[]).unwrap();
+        assert_eq!(parse_payload(&original, &[]).unwrap(), (42, 123456789));
+        assert!(parse_payload(&original[..4095], &[]).is_err());
         let mut damaged = original.to_vec();
         damaged[150] ^= 1;
-        assert!(parse_payload(&damaged).is_err());
+        assert!(parse_payload(&damaged, &[]).is_err());
         damaged = original.to_vec();
         damaged[0] = 0;
-        assert!(parse_payload(&damaged).is_err());
-        assert!(parse_payload(&[]).is_err());
-        assert!(payload(0, 0, 31).is_err());
+        assert!(parse_payload(&damaged, &[]).is_err());
+        assert!(parse_payload(&[], &[]).is_err());
+        assert!(payload(0, 0, 31, &[]).is_err());
     }
 }
