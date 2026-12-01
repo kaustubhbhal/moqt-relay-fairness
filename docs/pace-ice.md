@@ -1,6 +1,6 @@
 # Running the testbed on PACE ICE
 
-Use four ICE compute nodes to run the same live-media workload through the stock relay and our 0005 relay. Sections 1–3 cover checkout, build, submission and checking the first pair. The cluster run is pending.
+Use four ICE compute nodes to run the same live-media workload through the stock relay and our 0005 relay. Sections 1–3 cover checkout, build, submission and checking the first pair. The [full matrix instructions](#run-the-rest-of-the-matrix) give the remaining commands and the controls needed on ICE. The cluster run is pending.
 
 ## What a batch job means
 
@@ -86,46 +86,72 @@ Start with **Shared track / everyone watches** from the [test matrix](pace-test-
 
 ### Submit one run per relay
 
-Run the whole block in Bash from the shared repo root. It saves both job IDs in a new directory and schedules ours after stock finishes. If your course requires a Slurm account or partition, add the same options to both submissions. Separate jobs can receive different nodes. Each run saves its node list.
+Run the whole block in Bash from the shared repo root. It defines a reusable submission function and starts the first pair. Each pair gets its own directory with both job IDs. The second job starts after the first one finishes. If your course requires a Slurm account or partition, add the same options to both submissions. Separate jobs can receive different nodes. Each run saves its node list.
 
 ```bash
-pair_dir=$(mktemp -d "$PWD/results/shared-track-pair.XXXXXX")
-(
-  set -euo pipefail
-  # Clear settings left by earlier experiments before defining this pair.
-  for key in ${!MOQT_@}; do unset "$key"; done
-  manifest_value() {
-    python3 -c 'import json, sys; print(json.load(open(".local/ice-0005.json"))[sys.argv[1]])' "$1"
-  }
-  export MOQT_LOAD_BINARY
-  MOQT_LOAD_BINARY=$(manifest_value client_binary)
-  export MOQT_FRAME_FILE="$PWD/fixtures/live-frames.bin"
-  export MOQT_CLIENTS=8 MOQT_TRACKS=1 MOQT_EXTRA_TRACK_CLIENTS=0
-  export MOQT_DURATION=60 MOQT_STALL_CLIENTS=0
-  export MOQT_BITRATE=4000000 MOQT_FPS=30 MOQT_GROUP_FRAMES=30 MOQT_FRAME_SUBGROUPS=1
-  export MOQT_DELIVERY_TIMEOUT_MS=150 MOQT_ALLOW_POLICY_TERMINATION=1
-  export MOQT_RECEIVE_WINDOW=262144 MOQT_STREAM_RECEIVE_WINDOW=65536 MOQT_MAX_UNI_STREAMS=64
-
-  export MOQT_RELAY_BINARY="$PWD/.local/ice-stock/release/moq-relay-ietf"
-  test -x "$MOQT_RELAY_BINARY" && test -x "$MOQT_LOAD_BINARY" || exit 1
-  test -r "$MOQT_FRAME_FILE"
-  stock=$(sbatch --parsable --export=ALL --job-name=moqt-stock scripts/ice.slurm)
-  stock=${stock%%;*}
-  echo "$stock" > "$pair_dir/stock.id"
-
-  MOQT_RELAY_BINARY=$(manifest_value binary)
-  export MOQT_BUILD_MANIFEST
-  MOQT_BUILD_MANIFEST=$(manifest_value manifest_path)
-  export MOQT_SCHEDULER=drr MOQT_APPLICATION_MBPS=128
-  export MOQT_SESSION_BUFFER_BYTES=16777216 MOQT_GLOBAL_BUFFER_BYTES=16777216
-  export MOQT_GLOBAL_RESERVATION=object MOQT_MAX_GROUP_BYTES=32768
-  export MOQT_MAX_SUBGROUP_AGE_MS=145 MOQT_SUBGROUP_TIMEOUT_ACTION=latest
-  ours=$(sbatch --parsable --export=ALL --dependency="afterany:$stock" \
-    --job-name=moqt-0005 scripts/ice.slurm)
-  echo "${ours%%;*}" > "$pair_dir/ours.id"
+submit_pair() {
+  # Arguments: case ID, repeat, viewers, tracks, all-track viewers, paused viewers,
+  # our application rate (Mbps), and optionally the site's configured job script.
+  local case_id=$1 repeat=$2 viewers=$3 tracks=$4 multi=$5 paused=$6 rate=$7
+  case "$case_id" in
+    B*|G-*) if [[ -z "${8:-}" ]]; then
+              echo "Set the site job script for this controlled case first." >&2
+              return 1
+            fi ;;
+  esac
+  local job_script=${8:-scripts/ice.slurm}
+  case "$repeat" in 1|2|3) ;; *) echo "Repeat must be 1, 2 or 3" >&2; return 1 ;; esac
+  test -r "$job_script" || { echo "Missing job script: $job_script" >&2; return 1; }
+  pair_dir=$(mktemp -d "$PWD/results/${case_id}-r${repeat}.XXXXXX") || return 1
   echo "Pair directory: $pair_dir"
-  echo "Stock job: $stock    Our job: ${ours%%;*}"
-)
+  (
+    set -euo pipefail
+    for key in ${!MOQT_@}; do unset "$key"; done
+    manifest_value() {
+      python3 -c 'import json, sys; print(json.load(open(".local/ice-0005.json"))[sys.argv[1]])' "$1"
+    }
+    export MOQT_LOAD_BINARY
+    MOQT_LOAD_BINARY=$(manifest_value client_binary)
+    export MOQT_FRAME_FILE="$PWD/fixtures/live-frames.bin"
+    export MOQT_CLIENTS="$viewers" MOQT_TRACKS="$tracks" MOQT_EXTRA_TRACK_CLIENTS="$multi"
+    export MOQT_DURATION=60 MOQT_STALL_CLIENTS="$paused" MOQT_STALL_AFTER=20 MOQT_STALL_FOR=10
+    export MOQT_BITRATE=4000000 MOQT_FPS=30 MOQT_GROUP_FRAMES=30 MOQT_FRAME_SUBGROUPS=1
+    export MOQT_DELIVERY_TIMEOUT_MS=150 MOQT_ALLOW_POLICY_TERMINATION=1
+    export MOQT_RECEIVE_WINDOW=262144 MOQT_STREAM_RECEIVE_WINDOW=65536 MOQT_MAX_UNI_STREAMS=64
+    stock_binary="$PWD/.local/ice-stock/release/moq-relay-ietf"
+    ours_binary=$(manifest_value binary)
+    manifest=$(manifest_value manifest_path)
+    test -x "$MOQT_LOAD_BINARY" && test -x "$stock_binary" && test -x "$ours_binary" || exit 1
+    test -r "$MOQT_FRAME_FILE" && test -r "$manifest" || exit 1
+
+    order=(stock ours)
+    if [[ "$repeat" == 2 ]]; then order=(ours stock); fi
+    if [[ "$case_id" == sizing-* ]]; then order=(stock); fi
+    dependency=()
+    for relay in "${order[@]}"; do
+      # Isolate each submission's environment, including when stock runs second.
+      job=$(
+        if [[ "$relay" == stock ]]; then
+          export MOQT_RELAY_BINARY="$stock_binary"
+        else
+          export MOQT_RELAY_BINARY="$ours_binary" MOQT_BUILD_MANIFEST="$manifest"
+          export MOQT_SCHEDULER=drr MOQT_APPLICATION_MBPS="$rate"
+          export MOQT_SESSION_BUFFER_BYTES=16777216 MOQT_GLOBAL_BUFFER_BYTES=16777216
+          export MOQT_GLOBAL_RESERVATION=object MOQT_MAX_GROUP_BYTES=32768
+          export MOQT_MAX_SUBGROUP_AGE_MS=145 MOQT_SUBGROUP_TIMEOUT_ACTION=latest
+        fi
+        sbatch --parsable --export=ALL --job-name="moqt-$relay" \
+          ${dependency[@]+"${dependency[@]}"} "$job_script"
+      )
+      job=${job%%;*}
+      echo "$job" > "$pair_dir/$relay.id"
+      echo "$relay job: $job"
+      dependency=("--dependency=afterany:$job")
+    done
+  )
+}
+
+submit_pair M1-0 1 8 1 0 0 128
 ```
 
 Keep the printed pair directory. If you reconnect, set `pair_dir` to that directory in the repo. Check the queue and job exit codes:
@@ -176,6 +202,48 @@ PY
 ```
 
 For a failed job, inspect `logs/ice-JOBID.out`, the `*.failed.json` marker and each role's `stderr.log` in `results/ice-JOBID/`. Keep failures with the successful attempts. For each completed run, enter its metrics and job ID in the [workbook](pace-testing-matrix.xlsx). Clock verification is required before interpreting frame ages. This first pair checks ordinary delivery. To measure the effect of pausing, the next matched case is **Shared track / four viewers pause**, with `MOQT_STALL_CLIENTS=4`, `MOQT_STALL_AFTER=20` and `MOQT_STALL_FOR=10` on both relays. Use three pairs per case for the report and alternate which relay goes first.
+
+## Run the rest of the matrix
+
+Use the `submit_pair` function from section 3 in the same Bash shell. Each call submits **one stock job and one 0005 job**. The first argument matches the short ID in the workbook's Run log. Set `r=1` for the first pair, then use `r=2` and `r=3` for the repeats. The function automatically runs ours first on repeat 2. If the first pair above completed with the intended settings, count it as repeat 1 of M1-0. Save every pair directory, including failed attempts.
+
+| Workbook case | Command for one repeat | Control to verify |
+| --- | --- | --- |
+| Shared track / everyone watches | `submit_pair M1-0 "$r" 8 1 0 0 128` | Open link |
+| Shared track / four viewers pause | `submit_pair M1-4 "$r" 8 1 0 4 128` | Open link |
+| Four tracks / everyone watches | `submit_pair M4-0 "$r" 8 4 4 0 128` | Open link |
+| Four tracks / four viewers pause | `submit_pair M4-4 "$r" 8 4 4 4 128` | Open link |
+| 32 Mbps / one track each | `submit_pair B32-0 "$r" 4 4 0 0 32 "$bw32_job"` | Shared 32 Mbps egress |
+| 32 Mbps / one four-track viewer | `submit_pair B32-1 "$r" 4 4 1 0 32 "$bw32_job"` | Shared 32 Mbps egress |
+| 12 Mbps / one track each | `submit_pair B12-0 "$r" 4 4 0 0 12 "$bw12_job"` | Shared 12 Mbps egress |
+| 12 Mbps / one four-track viewer | `submit_pair B12-1 "$r" 4 4 1 0 12 "$bw12_job"` | Shared 12 Mbps egress |
+| Roomy memory / everyone watches | `submit_pair G-R-C "$r" 8 "$tracks" 4 0 "$open_rate" "$roomy_job"` | Chosen roomy relay limit |
+| Roomy memory / half pause | `submit_pair G-R-P "$r" 8 "$tracks" 4 4 "$open_rate" "$roomy_job"` | Same roomy limit |
+| Tight memory / everyone watches | `submit_pair G-T-C "$r" 8 "$tracks" 4 0 "$open_rate" "$tight_job"` | Chosen tight relay limit |
+| Tight memory / half pause | `submit_pair G-T-P "$r" 8 "$tracks" 4 4 "$open_rate" "$tight_job"` | Same tight limit |
+
+**Open-link cases.** The existing four-node launcher can submit the first four rows as written. For example, after the first baseline pair, run `r=1` and then `submit_pair M1-4 "$r" 8 1 0 4 128`. The lowest four viewer IDs pause from second 20 to 30. Compare IDs 4–7 over that same interval on both relays. For the four-track cases, confirm the continuous workload sustains the offered rate (80 Mbps across all eight viewers) and record generator CPU and link headroom.
+
+**Bandwidth cases.** The setup team still needs to provide the two job scripts referenced by `bw32_job` and `bw12_job`. Each must apply a single aggregate external limit to the relay's outgoing viewer traffic for either binary, keep the original four-worker layout and result paths, and record the effective limit and measured wire rate. Set the variables to those script paths once verified. Four independent 12 Mbps viewer links would allow 48 Mbps in total. Setting only `MOQT_APPLICATION_MBPS` would limit ours alone. Leave these rows pending until the same external limit is available for stock.
+
+**Choosing the memory workload.** Reuse the roomy, paused stock result from M4-4. Use the workbook's sizing section and the [case guide](pace-test-cases.md#choose-the-workload-for-the-larger-memory-test) for the optional 8- and 16-track comparisons. If needed and feasible, run `submit_pair sizing-8 1 8 8 4 4 0`, followed by `submit_pair sizing-16 1 8 16 4 4 0`. The sizing calls submit only stock. The rate argument is unused for stock. Record the measured peak and log path even if the run levels off below 1 GiB. Set `tracks` to the *selected* count (4, 8 or 16). For G, use `open_rate=$((2 * 4 * (4 * tracks + 4)))` in Mbps. This puts our application rate at twice the requested media rate with four multi-track viewers and four single-track viewers. Verify the continuous control can sustain the workload.
+
+**Roomy and tight cases.** The setup team still needs to supply `roomy_job` and `tight_job`, two job scripts that apply the chosen memory allowance to the relay alone and preserve the worker output. Set both variables to verified paths. For each job save the actual limit, peak usage and stall or reclaim counters from the relay's own resource group, plus its exit or out-of-memory status. Keep publisher and generator allocations identical. The existing `--mem=32G` request applies to each node, while the two 16 MiB application budgets cover only part of our relay's memory. Neither setting implements this comparison. A GiB-scale RSS peak establishes process size. Evidence of a memory bottleneck also needs pressure measurements and delivery results from the matched roomy run.
+
+### Put the results in the workbook
+
+Open the pair directory printed by each call and use its `stock.id` and `ours.id` to locate the two result directories. Run the analyzer for **each completed job** with `--warmup 5`. Section 3's eight-viewer check applies to M1-0. Bandwidth cases have four viewers, and a termination in an overload case is an experimental outcome.
+
+| Workbook field | Where to get it |
+| --- | --- |
+| Run ID, relay, repeat, limits and outcome | Pair directory, job IDs, `sacct`, role metadata and site control logs. Record all failed attempts. |
+| Payload Mbps, fairness, subscription terminations, peak relay RSS | `isolation-summary.json`: `clients[].throughput_mbps`, `jain_session_throughput`, `terminated_subscriptions` and `peak_relay_rss_bytes`. Divide bytes by 1,073,741,824 for GiB. Use subscriber and worker errors for disconnects and failed runs. |
+| Unique retained media | Where exposed, use `metric_maxima.moq_relay_peak_stored_payload_bytes`. Leave the stock field blank when unavailable. |
+| Wire Mbps, enforced memory limit, peak cgroup use, stall time, reclaim and OOM count | Collect these on the allocated relay through the site job script. The default worker samples process RSS and Prometheus counters. |
+| Timely Mbps and P99 frame age | After recording cross-node clock uncertainty, rerun the analyzer with `--clocks-verified`. Use `clients[].timely_mbps` and `clients[].p99_latency_ms` for session totals and ages. |
+| Per-track fresh frames/s, longest gap, recovery and phase comparisons | For multi-track workloads the clock-verified summary includes `live_tracks`. Single-track rows and separate before/during/after windows require analysis of `merged-subscribers.jsonl`. Group by viewer and track, use each viewer's own ready time and the recorded pause/resume boundaries, and apply the 150 ms freshness definition in the [case guide](pace-test-cases.md#numbers-to-bring-back). For always-watching controls use the corresponding 20–30 s window. |
+
+Across the three repeats, report the individual stock/ours pairs and the median paired difference. Keep the never-paused viewers visible. Align memory stalls with their frame gaps before attributing a loss of service to memory.
 
 ## 4. TLS, startup, and cleanup
 
