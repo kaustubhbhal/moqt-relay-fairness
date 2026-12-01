@@ -27,6 +27,7 @@ def main():
     parser.add_argument("--scheduler", choices=["fifo", "drr"])
     parser.add_argument("--session-buffer-bytes", type=int)
     parser.add_argument("--global-buffer-bytes", type=int)
+    parser.add_argument("--global-reservation", choices=["group", "object"])
     parser.add_argument("--max-group-bytes", type=int)
     parser.add_argument("--receive-window", type=int)
     parser.add_argument("--stream-receive-window", type=int)
@@ -52,7 +53,7 @@ def main():
             for name in ("relay_binary", "load_binary", "build_manifest", "clients", "stall_clients",
                          "duration", "stall_after", "stall_for", "tracks", "extra_track_clients",
                          "application_mbps", "scheduler", "session_buffer_bytes", "global_buffer_bytes",
-                         "max_group_bytes", "receive_window", "stream_receive_window", "max_uni_streams"):
+                         "global_reservation", "max_group_bytes", "receive_window", "stream_receive_window", "max_uni_streams"):
                 value = getattr(args, name)
                 if value is not None:
                     env["MOQT_" + name.upper()] = str(value.resolve() if isinstance(value, Path) else value)

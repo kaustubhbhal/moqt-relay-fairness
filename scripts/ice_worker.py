@@ -37,6 +37,7 @@ POLICY_OPTIONS = {
     "MOQT_APPLICATION_MBPS": ("application_mbps", "--application-mbps", float),
     "MOQT_SCHEDULER": ("scheduler", "--scheduler", str),
     "MOQT_SESSION_BUFFER_BYTES": ("session_buffer_bytes", "--session-buffer-bytes", int),
+    "MOQT_GLOBAL_RESERVATION": ("global_reservation", "--global-reservation", str),
     "MOQT_GLOBAL_BUFFER_BYTES": ("global_buffer_bytes", "--global-buffer-bytes", int),
     "MOQT_MAX_GROUP_BYTES": ("max_group_bytes", "--max-group-bytes", int),
 }
@@ -84,6 +85,9 @@ def experiment_options(environment, clients):
         if name == "scheduler":
             if value not in ("fifo", "drr"):
                 raise ValueError("MOQT_SCHEDULER must be fifo or drr")
+        elif name == "global_reservation":
+            if value not in ("group", "object"):
+                raise ValueError("MOQT_GLOBAL_RESERVATION must be group or object")
         elif name == "application_mbps":
             if not math.isfinite(value) or not 0 < value < 1e9:
                 raise ValueError("MOQT_APPLICATION_MBPS must be positive and finite")
@@ -91,6 +95,8 @@ def experiment_options(environment, clients):
             raise ValueError(f"{variable} must be nonnegative")
         options[name] = value
         relay_flags.extend([flag, str(value)])
+    if options.get("global_reservation") == "object" and not options.get("max_group_bytes"):
+        raise ValueError("Object admission requires MOQT_MAX_GROUP_BYTES > 0")
     if (options.get("session_buffer_bytes") or options.get("global_buffer_bytes")) and not options.get("max_group_bytes"):
         raise ValueError("Memory budgets require MOQT_MAX_GROUP_BYTES > 0")
     if options.get("scheduler") == "drr" and not options.get("application_mbps"):

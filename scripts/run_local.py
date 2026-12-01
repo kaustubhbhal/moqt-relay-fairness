@@ -97,6 +97,7 @@ def main():
     p.add_argument("--scheduler", choices=["fifo", "drr"])
     p.add_argument("--session-buffer-bytes", type=int)
     p.add_argument("--global-buffer-bytes", type=int)
+    p.add_argument("--global-reservation", choices=["group", "object"])
     p.add_argument("--max-group-bytes", type=int)
     p.add_argument("--receive-window", type=int, default=65_536)
     p.add_argument("--stream-receive-window", type=int, default=32_768)
@@ -122,6 +123,8 @@ def main():
         value = getattr(args, name)
         if value is not None and value < 0:
             p.error(f"{name} cannot be negative")
+    if args.global_reservation == "object" and not args.max_group_bytes:
+        p.error("object admission requires max-group-bytes > 0")
     if (args.session_buffer_bytes or args.global_buffer_bytes) and not args.max_group_bytes:
         p.error("memory budgets require max-group-bytes > 0")
     if not 0 <= args.stall_clients <= args.clients or args.clients < 1:
@@ -180,7 +183,7 @@ def main():
     for name in ("track_bitrates", "track_priorities"):
         if getattr(args, name):
             commands["publisher"] += ["--" + name.replace("_", "-"), getattr(args, name)]
-    for name in ("application_mbps", "scheduler", "session_buffer_bytes", "global_buffer_bytes", "max_group_bytes"):
+    for name in ("application_mbps", "scheduler", "session_buffer_bytes", "global_buffer_bytes", "max_group_bytes", "global_reservation"):
         if getattr(args, name) is not None:
             commands["relay"] += ["--" + name.replace("_", "-"), str(getattr(args, name))]
     if args.egress_mbps is not None:

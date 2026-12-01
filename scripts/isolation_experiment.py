@@ -128,7 +128,7 @@ def summarize_run(directory, warmup=3):
             if not line or line.startswith("#"):
                 continue
             name, _, value = line.rpartition(" ")
-            if any(word in name for word in ("budget", "scheduler", "scheduled", "isolation", "retained", "reservation", "reserved", "admission")):
+            if any(word in name for word in ("budget", "scheduler", "scheduled", "isolation", "retained", "reservation", "reserved", "admission", "stored_payload")):
                 try:
                     number = float(value)
                 except ValueError:

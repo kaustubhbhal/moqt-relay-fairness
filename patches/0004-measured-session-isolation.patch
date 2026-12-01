@@ -23,10 +23,10 @@ index 4a08799..45a51fd 100644
  # Bearer tokens are held in a type that zeroizes on drop and redacts under
  # Debug. Not optional: the enforcement points compile without `auth-cat`, so
 diff --git a/moq-relay-ietf/src/bin/moq-relay-ietf/main.rs b/moq-relay-ietf/src/bin/moq-relay-ietf/main.rs
-index 9508cb2..9c6d256 100644
+index 9508cb2..173d9d4 100644
 --- a/moq-relay-ietf/src/bin/moq-relay-ietf/main.rs
 +++ b/moq-relay-ietf/src/bin/moq-relay-ietf/main.rs
-@@ -100,6 +100,39 @@ pub struct Cli {
+@@ -100,6 +100,42 @@ pub struct Cli {
      #[arg(long)]
      pub metrics_addr: Option<net::SocketAddr>,
  
@@ -59,6 +59,9 @@ index 9508cb2..9c6d256 100644
 +    /// Shared subgroup payload reservation cap; excludes QUIC and metadata. 0 disables enforcement.
 +    #[arg(long, default_value_t = 0)]
 +    pub global_buffer_bytes: usize,
++    /// Reserve shared ingress capacity per subgroup or per declared Object.
++    #[arg(long, default_value="group", value_parser=["group", "object"])]
++    pub global_reservation: String,
 +    /// Enforced maximum sum of Object payload sizes in each subgroup.
 +    #[arg(long, default_value_t = 0)]
 +    pub max_group_bytes: usize,
@@ -66,7 +69,7 @@ index 9508cb2..9c6d256 100644
      /// JSON file of per-scope Common Access Token (CAT) policies.
      ///
      /// When set, scopes the file configures require a valid CAT in the
-@@ -128,6 +161,49 @@ async fn main() -> anyhow::Result<()> {
+@@ -128,6 +164,60 @@ async fn main() -> anyhow::Result<()> {
          .init();
  
      let cli = Cli::parse();
@@ -79,13 +82,24 @@ index 9508cb2..9c6d256 100644
 +    } else {
 +        None
 +    };
++    let mode = match cli.global_reservation.as_str() {
++        "object" => {
++            anyhow::ensure!(
++                cli.max_group_bytes > 0,
++                "object admission requires --max-group-bytes"
++            );
++            moq_transport::serve::ReservationMode::Object
++        }
++        _ => moq_transport::serve::ReservationMode::Group,
++    };
 +    let resources = moq_relay_ietf::resources::Resources::new(
 +        application_rate,
 +        cli.scheduler == "drr",
 +        cli.session_buffer_bytes,
 +        cli.global_buffer_bytes,
 +        cli.max_group_bytes,
-+    )?;
++    )?
++    .with_reservation_mode(mode);
 +    let resources = (application_rate.is_some() || cli.max_group_bytes > 0).then_some(resources);
 +    anyhow::ensure!(
 +        cli.subgroup_timeout_action != "skip" || cli.max_subgroup_age_ms.is_some(),
@@ -116,7 +130,7 @@ index 9508cb2..9c6d256 100644
  
      // Checked before anything else so a relay that cannot enforce the
      // requested policy never starts listening.
-@@ -227,12 +303,31 @@ async fn main() -> anyhow::Result<()> {
+@@ -227,12 +317,31 @@ async fn main() -> anyhow::Result<()> {
          )
      };
  
@@ -150,7 +164,7 @@ index 9508cb2..9c6d256 100644
              qlog_dir: qlog_dir_for_relay,
              mlog_dir: mlog_dir_for_relay,
              node: cli.node,
-@@ -247,7 +342,10 @@ async fn main() -> anyhow::Result<()> {
+@@ -247,7 +356,10 @@ async fn main() -> anyhow::Result<()> {
              connection_tagger: None,
          },
          Duration::from_secs(cli.cache_idle_timeout),
@@ -853,16 +867,16 @@ index 1967967..fe3bf83 100644
                              } else {
 diff --git a/moq-relay-ietf/src/resources.rs b/moq-relay-ietf/src/resources.rs
 new file mode 100644
-index 0000000..0b0e873
+index 0000000..8cd3cbd
 --- /dev/null
 +++ b/moq-relay-ietf/src/resources.rs
-@@ -0,0 +1,163 @@
+@@ -0,0 +1,171 @@
 +// SPDX-FileCopyrightText: 2026 MoQT Relay Fairness project contributors
 +// SPDX-License-Identifier: MIT OR Apache-2.0
 +
 +use crate::scheduler::Scheduler;
 +use moq_transport::{
-+    serve::{ByteBudget, StoredPayload},
++    serve::{ByteBudget, ReservationMode, StoredPayload},
 +    session::{SharedWritePolicy, Subscriber},
 +};
 +use std::sync::Arc;
@@ -874,6 +888,7 @@ index 0000000..0b0e873
 +    scheduler: Option<Scheduler>,
 +    global: Option<ByteBudget>,
 +    stored: StoredPayload,
++    reservation_mode: ReservationMode,
 +    session_limit: usize,
 +    max_group: usize,
 +}
@@ -916,6 +931,7 @@ index 0000000..0b0e873
 +        Ok(Self {
 +            scheduler: rate.map(|r| Scheduler::new(r, drr)),
 +            global,
++            reservation_mode: ReservationMode::Group,
 +            stored: StoredPayload::observed(Arc::new(|current, peak| {
 +                metrics::gauge!("moq_relay_stored_payload_bytes").set(current as f64);
 +                metrics::gauge!("moq_relay_peak_stored_payload_bytes").set(peak as f64);
@@ -924,6 +940,11 @@ index 0000000..0b0e873
 +            max_group,
 +        })
 +    }
++    pub fn with_reservation_mode(mut self, mode: ReservationMode) -> Self {
++        self.reservation_mode = mode;
++        self
++    }
++
 +    pub fn session(&self, id: String) -> SessionResources {
 +        let policy = self.scheduler.as_ref().map(|s| s.session(id.clone()));
 +        // Track unbounded baseline reservations too, whenever a group bound is set.
@@ -947,6 +968,7 @@ index 0000000..0b0e873
 +            subscriber.set_payload_storage(
 +                self.max_group,
 +                self.global.clone(),
++                self.reservation_mode,
 +                Some(self.stored.clone()),
 +            );
 +        }
@@ -1733,27 +1755,31 @@ index ff339c1..2738264 100644
      }
  }
 diff --git a/moq-transport/src/serve/mod.rs b/moq-transport/src/serve/mod.rs
-index d432d92..2a39609 100644
+index d432d92..0d1c565 100644
 --- a/moq-transport/src/serve/mod.rs
 +++ b/moq-transport/src/serve/mod.rs
-@@ -2,6 +2,8 @@
+@@ -2,17 +2,21 @@
  // SPDX-FileCopyrightText: 2023-2024 Luke Curley and contributors
  // SPDX-License-Identifier: MIT OR Apache-2.0
  
 +mod budget;
-+mod stored_payload;
  mod datagram;
  mod error;
  mod object;
-@@ -10,6 +12,8 @@ mod subgroup;
++mod stored_payload;
+ mod stream;
+ mod subgroup;
  mod track;
  mod tracks;
  
 +pub use budget::*;
-+pub use stored_payload::StoredPayload;
  pub use datagram::*;
  pub use error::*;
  pub use object::*;
++pub use stored_payload::StoredPayload;
+ pub use stream::*;
+ pub use subgroup::*;
+ pub use track::*;
 diff --git a/moq-transport/src/serve/stored_payload.rs b/moq-transport/src/serve/stored_payload.rs
 new file mode 100644
 index 0000000..ec439fd
@@ -1815,7 +1841,7 @@ index 0000000..ec439fd
 +    }
 +}
 diff --git a/moq-transport/src/serve/subgroup.rs b/moq-transport/src/serve/subgroup.rs
-index 85bcb2e..42fb128 100644
+index 85bcb2e..815d83c 100644
 --- a/moq-transport/src/serve/subgroup.rs
 +++ b/moq-transport/src/serve/subgroup.rs
 @@ -17,7 +17,9 @@ use bytes::Bytes;
@@ -1829,10 +1855,20 @@ index 85bcb2e..42fb128 100644
  
  pub struct Subgroups {
      pub track: Arc<Track>,
-@@ -266,6 +268,13 @@ impl Deref for SubgroupInfo {
+@@ -265,7 +267,23 @@ impl Deref for SubgroupInfo {
+     }
  }
  
++/// Unit at which bytes are reserved from the shared ingress budget.
++#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
++pub enum ReservationMode {
++    #[default]
++    Group,
++    Object,
++}
++
  struct SubgroupState {
++    object_pool: Option<ByteBudget>,
 +    // The reservation covers this whole growing subgroup. Objects share its
 +    // lease so retaining an Object after its group is dropped remains charged.
 +    reservation: Option<Arc<BudgetLease>>,
@@ -1843,11 +1879,12 @@ index 85bcb2e..42fb128 100644
      // The data that has been received thus far.
      objects: Vec<SubgroupObjectReader>,
  
-@@ -276,6 +285,11 @@ struct SubgroupState {
+@@ -276,6 +294,12 @@ struct SubgroupState {
  impl Default for SubgroupState {
      fn default() -> Self {
          Self {
 +            reservation: None,
++            object_pool: None,
 +            meter: None,
 +            budget_configured: false,
 +            max_payload_bytes: 0,
@@ -1855,7 +1892,7 @@ index 85bcb2e..42fb128 100644
              objects: Vec::new(),
              closed: Ok(()),
          }
-@@ -303,6 +317,45 @@ impl SubgroupWriter {
+@@ -303,6 +327,52 @@ impl SubgroupWriter {
          }
      }
  
@@ -1867,7 +1904,7 @@ index 85bcb2e..42fb128 100644
 +        max_group_bytes: usize,
 +        global: Option<ByteBudget>,
 +    ) -> Result<(), ServeError> {
-+        self.configure_storage(max_group_bytes, global, None)
++        self.configure_storage(max_group_bytes, global, ReservationMode::Group, None)
 +    }
 +
 +    /// Configure both admission and observation before publishing the first Object.
@@ -1875,6 +1912,7 @@ index 85bcb2e..42fb128 100644
 +        &mut self,
 +        max_group_bytes: usize,
 +        global: Option<ByteBudget>,
++        mode: ReservationMode,
 +        meter: Option<StoredPayload>,
 +    ) -> Result<(), ServeError> {
 +        let mut state = self.state.lock_mut().ok_or(ServeError::Cancel)?;
@@ -1884,9 +1922,15 @@ index 85bcb2e..42fb128 100644
 +        {
 +            return Err(ServeError::Size);
 +        }
-+        let reservation = global
-+            .map(|budget| budget.try_reserve(max_group_bytes).map(Arc::new))
-+            .transpose()?;
++        let reservation = match mode {
++            ReservationMode::Group => global
++                .map(|budget| budget.try_reserve(max_group_bytes).map(Arc::new))
++                .transpose()?,
++            ReservationMode::Object => {
++                state.object_pool = global;
++                None
++            }
++        };
 +        state.meter = meter;
 +        state.max_payload_bytes = max_group_bytes;
 +        state.reservation = reservation;
@@ -1901,7 +1945,7 @@ index 85bcb2e..42fb128 100644
      /// Create the next object ID with the given payload.
      pub fn write(&mut self, payload: bytes::Bytes) -> Result<(), ServeError> {
          let mut object = self.create(payload.len(), None)?;
-@@ -318,6 +371,15 @@ impl SubgroupWriter {
+@@ -318,6 +388,21 @@ impl SubgroupWriter {
          size: usize,
          extension_headers: Option<crate::data::ExtensionHeaders>,
      ) -> Result<SubgroupObjectWriter, ServeError> {
@@ -1914,15 +1958,21 @@ index 85bcb2e..42fb128 100644
 +            return Err(ServeError::Size);
 +        }
 +        let next_object_id = self.next_object_id.checked_add(1).ok_or(ServeError::Size)?;
++        // Take the full declared charge before a reader can see the Object or
++        // ingress can append any chunk. Rejection must not advance the cursor.
++        let reservation = match &state.object_pool {
++            Some(pool) => Some(Arc::new(pool.try_reserve(size)?)),
++            None => state.reservation.clone(),
++        };
          let (writer, reader) = SubgroupObject {
              group: self.info.clone(),
              object_id: self.next_object_id,
-@@ -325,11 +387,10 @@ impl SubgroupWriter {
+@@ -325,11 +410,10 @@ impl SubgroupWriter {
              size,
              extension_headers: extension_headers.unwrap_or_default(),
          }
 -        .produce();
-+        .produce_with_reservation(state.reservation.clone(), state.meter.clone());
++        .produce_with_reservation(reservation, state.meter.clone());
  
 -        self.next_object_id += 1;
 -
@@ -1932,7 +1982,7 @@ index 85bcb2e..42fb128 100644
          state.objects.push(reader);
  
          Ok(writer)
-@@ -459,7 +520,20 @@ pub struct SubgroupObject {
+@@ -459,7 +543,20 @@ pub struct SubgroupObject {
  
  impl SubgroupObject {
      pub fn produce(self) -> (SubgroupObjectWriter, SubgroupObjectReader) {
@@ -1954,7 +2004,7 @@ index 85bcb2e..42fb128 100644
          let info = Arc::new(self);
  
          let writer = SubgroupObjectWriter::new(writer, info.clone());
-@@ -480,15 +554,25 @@ impl Deref for SubgroupObject {
+@@ -480,15 +577,25 @@ impl Deref for SubgroupObject {
  struct SubgroupObjectState {
      // The data that has been received thus far.
      chunks: Vec<Bytes>,
@@ -1980,7 +2030,7 @@ index 85bcb2e..42fb128 100644
              closed: Ok(()),
          }
      }
-@@ -521,10 +605,13 @@ impl SubgroupObjectWriter {
+@@ -521,10 +628,13 @@ impl SubgroupObjectWriter {
          if chunk.len() > self.remain {
              return Err(ServeError::Size);
          }
@@ -1996,7 +2046,7 @@ index 85bcb2e..42fb128 100644
  
          Ok(())
      }
-@@ -543,6 +630,20 @@ impl SubgroupObjectWriter {
+@@ -543,6 +653,20 @@ impl SubgroupObjectWriter {
  
          Ok(())
      }
@@ -2017,7 +2067,7 @@ index 85bcb2e..42fb128 100644
  }
  
  impl Drop for SubgroupObjectWriter {
-@@ -552,7 +653,9 @@ impl Drop for SubgroupObjectWriter {
+@@ -552,7 +676,9 @@ impl Drop for SubgroupObjectWriter {
          }
  
          if let Some(mut state) = self.state.lock_mut() {
@@ -2028,7 +2078,7 @@ index 85bcb2e..42fb128 100644
          }
      }
  }
-@@ -642,6 +745,190 @@ mod tests {
+@@ -642,6 +768,230 @@ mod tests {
          Subgroups { track }.produce()
      }
  
@@ -2082,7 +2132,12 @@ index 85bcb2e..42fb128 100644
 +        let global = ByteBudget::new(100);
 +        let (mut writer, mut reader) = budget_group();
 +        writer
-+            .configure_storage(100, Some(global.clone()), Some(meter.clone()))
++            .configure_storage(
++                100,
++                Some(global.clone()),
++                ReservationMode::Group,
++                Some(meter.clone()),
++            )
 +            .unwrap();
 +        let mut object = writer.create(80, None).unwrap();
 +        assert_eq!(meter.snapshot(), (0, 0));
@@ -2100,6 +2155,41 @@ index 85bcb2e..42fb128 100644
 +        drop(last_object);
 +        assert_eq!(meter.snapshot(), (0, 4));
 +        assert_eq!(global.current(), 0);
++    }
++
++    #[tokio::test]
++    async fn object_admission_is_atomic_and_releases_each_object_independently() {
++        let global = ByteBudget::new(100);
++        let meter = StoredPayload::default();
++        let (mut a, mut ar) = budget_group();
++        let (mut b, br) = budget_group();
++        for writer in [&mut a, &mut b] {
++            writer
++                .configure_storage(
++                    100,
++                    Some(global.clone()),
++                    ReservationMode::Object,
++                    Some(meter.clone()),
++                )
++                .unwrap();
++        }
++        assert_eq!(global.current(), 0);
++        a.write(Bytes::from(vec![1; 40])).unwrap();
++        let held = ar.next().await.unwrap().unwrap();
++        a.write(Bytes::from(vec![2; 20])).unwrap();
++        assert!(matches!(b.create(41, None), Err(ServeError::Size)));
++        assert_eq!((b.len(), b.declared_payload_bytes()), (0, 0));
++        let partial = b.create(40, None).unwrap();
++        assert_eq!(partial.object_id, 0);
++        assert_eq!(global.current(), 100);
++        assert_eq!(meter.snapshot(), (60, 60));
++        drop((a, ar));
++        assert_eq!(global.current(), 80);
++        drop(held);
++        assert_eq!(global.current(), 40);
++        drop((b, br, partial));
++        assert_eq!(global.current(), 0);
++        assert_eq!(meter.snapshot(), (0, 60));
 +    }
 +
 +    #[test]
@@ -3040,23 +3130,24 @@ index 68518b9..8873c4e 100644
      fn subscribed_state_counts_opened_streams() {
          let mut state = ObjectForwarderState::default();
 diff --git a/moq-transport/src/session/subscriber.rs b/moq-transport/src/session/subscriber.rs
-index cbd1726..3ee36a0 100644
+index cbd1726..bfdc99b 100644
 --- a/moq-transport/src/session/subscriber.rs
 +++ b/moq-transport/src/session/subscriber.rs
-@@ -22,6 +22,12 @@ use crate::{
+@@ -22,6 +22,13 @@ use crate::{
  
  use crate::watch::Queue;
  
 +type PayloadBudget = (
 +    usize,
 +    Option<serve::ByteBudget>,
++    serve::ReservationMode,
 +    Option<serve::StoredPayload>,
 +);
 +
  use super::{
      inclusive_end, validate_fetch_params, Fetch, FetchRecv, OpenSubscribeNamespace, PendingRequest,
      PendingRequests, PendingResponse, PublishReceived, PublishReceivedRecv, PublishedNamespace,
-@@ -32,9 +38,36 @@ use super::{
+@@ -32,9 +39,36 @@ use super::{
  // Default timeout for waiting for subscribe aliases to become available via SUBSCRIBE_OK (1 second)
  const DEFAULT_ALIAS_WAIT_TIME_MS: u64 = 1000;
  
@@ -3093,7 +3184,7 @@ index cbd1726..3ee36a0 100644
      /// Active inbound PUBLISH_NAMESPACE messages, keyed by namespace.
      published_namespaces: Arc<Mutex<HashMap<TrackNamespace, PublishedNamespaceRecv>>>,
  
-@@ -235,6 +268,24 @@ impl SubscriberNameRegistry {
+@@ -235,6 +269,30 @@ impl SubscriberNameRegistry {
  }
  
  impl Subscriber {
@@ -3103,22 +3194,28 @@ index cbd1726..3ee36a0 100644
 +        maximum_group_bytes: usize,
 +        global: Option<serve::ByteBudget>,
 +    ) {
-+        self.set_payload_storage(maximum_group_bytes, global, None);
++        self.set_payload_storage(
++            maximum_group_bytes,
++            global,
++            serve::ReservationMode::Group,
++            None,
++        );
 +    }
 +
 +    pub fn set_payload_storage(
 +        &self,
 +        maximum_group_bytes: usize,
 +        global: Option<serve::ByteBudget>,
++        mode: serve::ReservationMode,
 +        meter: Option<serve::StoredPayload>,
 +    ) {
-+        *self.payload_budget.lock().unwrap() = Some((maximum_group_bytes, global, meter));
++        *self.payload_budget.lock().unwrap() = Some((maximum_group_bytes, global, mode, meter));
 +    }
 +
      #[cfg(test)]
      pub(super) fn new(
          outgoing: Queue<Message>,
-@@ -268,6 +319,7 @@ impl Subscriber {
+@@ -268,6 +326,7 @@ impl Subscriber {
          session_lifetime: CancellationToken,
      ) -> Self {
          Self {
@@ -3126,7 +3223,7 @@ index cbd1726..3ee36a0 100644
              published_namespaces: Default::default(),
              published_namespace_queue: Default::default(),
              subscribes: Default::default(),
-@@ -1498,12 +1550,26 @@ impl Subscriber {
+@@ -1498,12 +1557,26 @@ impl Subscriber {
          let mut previous_object_id: Option<u64> = None;
          let mut subgroup_writer: Option<serve::SubgroupWriter> = None;
  
@@ -3155,7 +3252,7 @@ index cbd1726..3ee36a0 100644
                      tracing::trace!(
                          "[SUBSCRIBER] recv_subgroup_objects: object #{} with ext headers \
                           object_id_delta={} payload={} status={:?} ext={:?}",
-@@ -1534,7 +1600,13 @@ impl Subscriber {
+@@ -1534,7 +1607,13 @@ impl Subscriber {
                          Some(obj_copy),
                      )
                  } else {
@@ -3170,7 +3267,7 @@ index cbd1726..3ee36a0 100644
                      tracing::trace!(
                          "[SUBSCRIBER] recv_subgroup_objects: object #{} \
                           object_id_delta={} payload={} status={:?}",
-@@ -1618,11 +1690,21 @@ impl Subscriber {
+@@ -1618,11 +1697,21 @@ impl Subscriber {
  
              // Write the object payload.
              // TODO SLG - object_id_delta and object status are still being ignored
@@ -3195,7 +3292,7 @@ index cbd1726..3ee36a0 100644
                      tracing::error!(
                          session_id = %session_id,
                          "[SUBSCRIBER] recv_subgroup_objects: stream ended with {} bytes remaining",
-@@ -1662,6 +1744,7 @@ impl Subscriber {
+@@ -1662,6 +1751,7 @@ impl Subscriber {
      ) -> Result<(), SessionError> {
          let subscribes = self.subscribes.clone();
          let publishes_received = self.publishes_received.clone();
@@ -3203,33 +3300,33 @@ index cbd1726..3ee36a0 100644
          Self::recv_subgroup_objects(
              self.session_id.clone(),
              stream_header_type,
-@@ -1677,7 +1760,11 @@ impl Subscriber {
+@@ -1677,7 +1767,11 @@ impl Subscriber {
                              subscribe_id, header.track_alias
                          )))
                      })?;
 -                    Ok(recv.subgroup(header)?)
 +                    let mut writer = recv.subgroup(header)?;
-+                    if let Some((maximum, pool, meter)) = &payload_budget {
-+                        writer.configure_storage(*maximum, pool.clone(), meter.clone())?;
++                    if let Some((maximum, pool, mode, meter)) = &payload_budget {
++                        writer.configure_storage(*maximum, pool.clone(), *mode, meter.clone())?;
 +                    }
 +                    Ok(writer)
                  }
                  TrackOrigin::Publish(publish_id) => {
                      let mut map = publishes_received
-@@ -1689,7 +1776,11 @@ impl Subscriber {
+@@ -1689,7 +1783,11 @@ impl Subscriber {
                              publish_id, header.track_alias
                          )))
                      })?;
 -                    Ok(recv.subgroup(header)?)
 +                    let mut writer = recv.subgroup(header)?;
-+                    if let Some((maximum, pool, meter)) = &payload_budget {
-+                        writer.configure_storage(*maximum, pool.clone(), meter.clone())?;
++                    if let Some((maximum, pool, mode, meter)) = &payload_budget {
++                        writer.configure_storage(*maximum, pool.clone(), *mode, meter.clone())?;
 +                    }
 +                    Ok(writer)
                  }
              },
          )
-@@ -1698,6 +1789,11 @@ impl Subscriber {
+@@ -1698,6 +1796,11 @@ impl Subscriber {
  
      /// Handle reception of a datagram from the QUIC session.
      pub async fn recv_datagram(&mut self, datagram: bytes::Bytes) -> Result<(), SessionError> {
@@ -3241,7 +3338,7 @@ index cbd1726..3ee36a0 100644
          let mut cursor = io::Cursor::new(datagram);
          let datagram = data::Datagram::decode(&mut cursor)?;
  
-@@ -2445,3 +2541,219 @@ mod tests {
+@@ -2445,3 +2548,219 @@ mod tests {
          assert!(observer.track_alias_map.lock().unwrap().is_empty());
      }
  }
