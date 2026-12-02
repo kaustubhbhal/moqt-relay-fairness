@@ -128,6 +128,16 @@ WORKLOAD_OPTIONS = {
 }
 
 
+def file_sha256(path):
+    # Stream: release builds with debug info are hundreds of MB, and the relay
+    # worker shares the relay's memory limit when one is enforced.
+    digest = hashlib.sha256()
+    with open(path, "rb") as stream:
+        for block in iter(lambda: stream.read(1 << 20), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
 def binary_configuration(root, environment):
     """Validate the actual selected executables, not paths embedded in a manifest."""
     relay = Path(environment.get("MOQT_RELAY_BINARY", root / "vendor/moq-rs/target/release/moq-relay-ietf")).resolve()
@@ -136,7 +146,7 @@ def binary_configuration(root, environment):
     for role, path in (("relay", relay), ("load", load)):
         if not path.is_file() or not os.access(path, os.X_OK):
             raise ValueError(f"Selected {role} binary is missing/not executable: {path}")
-        hashes[role] = hashlib.sha256(path.read_bytes()).hexdigest()
+        hashes[role] = file_sha256(path)
     manifest_path = environment.get("MOQT_BUILD_MANIFEST")
     manifest = None
     if manifest_path:
@@ -214,7 +224,7 @@ def experiment_options(environment, clients):
                    subgroup_timeout_action=action, frame_subgroups=use_subgroups=="1")
     if "MOQT_FRAME_FILE" in environment:
         frame_file = Path(environment["MOQT_FRAME_FILE"]).resolve()
-        options.update(frame_file=str(frame_file), frame_sha256=hashlib.sha256(frame_file.read_bytes()).hexdigest())
+        options.update(frame_file=str(frame_file), frame_sha256=file_sha256(frame_file))
     allow = environment.get("MOQT_ALLOW_POLICY_TERMINATION", "0")
     if allow not in ("0", "1"):
         raise ValueError("MOQT_ALLOW_POLICY_TERMINATION must be 0 or 1")

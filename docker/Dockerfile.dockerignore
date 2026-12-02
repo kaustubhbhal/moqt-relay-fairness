@@ -1,0 +1,7 @@
+.local
+target
+results
+*.pdf
+.venv*
+**/__pycache__
+.DS_Store

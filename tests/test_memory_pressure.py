@@ -71,5 +71,21 @@ class MemoryPressureAnalysisTests(unittest.TestCase):
         self.assertAlmostEqual(summary["stock_pinned_payload_bound_mib"], 128 * 16666 / 2**20)
 
 
+
+class DockerLauncherTests(unittest.TestCase):
+    def test_limits_parse_and_workload_matches_the_pace_submission(self):
+        from docker_memory_run import parse_limit, workload
+        self.assertEqual(parse_limit("2G"), 2 * 2**30)
+        self.assertEqual(parse_limit("512M"), 512 * 2**20)
+        self.assertEqual(parse_limit("max"), "max")
+        for bad in ("0G", "-1M"):
+            with self.assertRaises(ValueError):
+                parse_limit(bad)
+        # submit_memory_pair.sh: stall_for = stagger*(stalled-1)+15, duration = 3+stall_for+resume
+        w = workload(64, 8, 16, 5, 15)
+        self.assertEqual((w["MOQT_CLIENTS"], w["MOQT_STALL_FOR"], w["MOQT_DURATION"]), (72, 330, 348))
+        self.assertEqual(w["MOQT_EXTRA_TRACK_CLIENTS"], w["MOQT_STALL_CLIENTS"])
+
+
 if __name__ == "__main__":
     unittest.main()
