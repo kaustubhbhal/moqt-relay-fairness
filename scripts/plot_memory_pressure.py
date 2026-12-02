@@ -12,6 +12,8 @@ import matplotlib.pyplot as plt
 from memory_pressure import load_run
 
 COLORS = {"stock": "#a4462f", "ours": "#176e83"}
+# Used in order when runs are given explicit labels.
+PALETTE = ["#a4462f", "#8f8a7d", "#176e83", "#5a4e9c"]
 
 
 def series(run, clocks_verified):
@@ -55,14 +57,20 @@ def main():
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--clocks-verified", action="store_true")
     p.add_argument("--title", default="Viewers who stop reading at different times")
+    p.add_argument("--labels", nargs="+", help="one legend label per run, in order")
     args = p.parse_args()
     runs = [series(run, args.clocks_verified) for run in args.runs]
+    if args.labels and len(args.labels) != len(runs):
+        p.error("give one label per run")
     fig, (memory, frames) = plt.subplots(2, 1, figsize=(9.4, 6.4), sharex=True, layout="constrained",
                                          height_ratios=[3, 2])
     stalled_axis = memory.twinx()
-    for run in runs:
-        color = COLORS[run["kind"]]
-        label = "stock relay" if run["kind"] == "stock" else "our relay (0005)"
+    for index, run in enumerate(runs):
+        if args.labels:
+            color, label = PALETTE[index % len(PALETTE)], args.labels[index]
+        else:
+            color = COLORS[run["kind"]]
+            label = "stock relay" if run["kind"] == "stock" else "our relay"
         x, y = zip(*run["rss"])
         memory.plot(x, y, color=color, lw=2, label=f"{label} RSS")
         if run["failed"] and run["last_rss_s"] is not None:
