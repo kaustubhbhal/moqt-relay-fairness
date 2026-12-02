@@ -6,7 +6,7 @@ import sys
 import tempfile
 import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from ice_worker import binary_configuration, experiment_options
+from ice_worker import binary_configuration, cgroup_memory, experiment_options
 from analyze_ice_isolation import merge_generators, summarize_distributed
 
 
@@ -62,6 +62,58 @@ class IceIsolationTests(unittest.TestCase):
             relay.write_bytes(b"changed relay")
             with self.assertRaisesRegex(ValueError, "relay binary"):
                 binary_configuration(root, env)
+
+    def test_cgroup_v2_reports_tightest_ancestor_limit_oom_and_pressure(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            proc, root = Path(tmp, "proc"), Path(tmp, "sys")
+            (proc / "123").mkdir(parents=True)
+            (proc / "123/cgroup").write_text("0::/job_1/step_0/task_0\n")
+            task = root / "job_1/step_0/task_0"
+            task.mkdir(parents=True)
+            (root / "job_1/memory.max").write_text("2147483648\n")
+            (root / "job_1/memory.events").write_text("low 0\nhigh 0\nmax 9\noom 1\noom_kill 1\n")
+            (root / "job_1/step_0/memory.max").write_text("max\n")
+            (task / "memory.current").write_text("1000\n")
+            (task / "memory.peak").write_text("2000\n")
+            (task / "memory.events").write_text("oom 0\noom_kill 0\n")
+            (task / "memory.pressure").write_text(
+                "some avg10=1.50 avg60=0.00 avg300=0.00 total=123\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=7\n")
+            (task / "memory.stat").write_text("anon 900\nfile 100\nunused 5\n")
+            state = cgroup_memory(123, proc, root)
+            self.assertEqual(state["version"], 2)
+            self.assertEqual(state["limit_bytes"], 2 * 2**30)
+            self.assertEqual(state["limit_path"], str(root / "job_1"))
+            self.assertEqual((state["current_bytes"], state["peak_bytes"]), (1000, 2000))
+            self.assertEqual(state["limit_events"]["oom_kill"], 1)
+            self.assertEqual(state["pressure"]["some"]["total"], 123)
+            self.assertEqual(state["stat"], {"anon": 900, "file": 100})
+
+    def test_cgroup_v1_ignores_unlimited_sentinel_and_reads_oom_count(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            proc, root = Path(tmp, "proc"), Path(tmp, "sys")
+            (proc / "7").mkdir(parents=True)
+            (proc / "7/cgroup").write_text("11:memory:/slurm/job_2\n0::/\n")
+            job = root / "memory/slurm/job_2"
+            job.mkdir(parents=True)
+            (root / "memory/slurm/memory.limit_in_bytes").write_text("9223372036854771712\n")
+            (job / "memory.limit_in_bytes").write_text("1073741824\n")
+            (job / "memory.usage_in_bytes").write_text("10\n")
+            (job / "memory.max_usage_in_bytes").write_text("20\n")
+            (job / "memory.oom_control").write_text("oom_kill_disable 0\nunder_oom 0\noom_kill 2\n")
+            state = cgroup_memory(7, proc, root)
+            self.assertEqual((state["version"], state["limit_bytes"]), (1, 2**30))
+            self.assertEqual((state["current_bytes"], state["peak_bytes"]), (10, 20))
+            self.assertEqual(state["events"]["oom_kill"], 2)
+            self.assertIsNone(cgroup_memory(8, proc, root))
+
+    def test_cgroup_sampling_records_rather_than_raises_on_odd_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            proc, root = Path(tmp, "proc"), Path(tmp, "sys")
+            (proc / "5").mkdir(parents=True)
+            (proc / "5/cgroup").write_text("0::/job\n")
+            (root / "job").mkdir(parents=True)
+            (root / "job/memory.pressure").write_text("some avg10\n")
+            self.assertIn("error", cgroup_memory(5, proc, root))
 
     def test_generator_merge_uses_global_client_ids(self):
         records = merge_generators([client_records(0), client_records(1)], 2)

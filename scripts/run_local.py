@@ -87,6 +87,8 @@ def main():
     p.add_argument("--duration", type=float, default=30)
     p.add_argument("--stall-after", type=float, default=5)
     p.add_argument("--stall-for", type=float, default=15)
+    p.add_argument("--stall-stagger", type=float, default=0,
+                   help="stalled client N connects N times this many seconds late")
     p.add_argument("--bitrate", type=int, default=4_000_000)
     p.add_argument("--fps", type=int, default=30)
     p.add_argument("--frame-subgroups", action="store_true")
@@ -135,6 +137,10 @@ def main():
         p.error("require clients >= 1 and 0 <= stall-clients <= clients")
     if not 0 < args.stall_after < args.stall_after + args.stall_for < args.duration:
         p.error("require 0 < stall-after < stall-after + stall-for < duration")
+    if not 0 <= args.stall_stagger < 600:
+        p.error("stall-stagger must be in [0, 600) seconds")
+    # The last stalled client joins this long after the first one.
+    join_span = args.stall_stagger * max(args.stall_clients - 1, 0)
     if min(args.bitrate, args.fps, args.group_frames, args.receive_window,
            args.stream_receive_window, args.max_uni_streams) <= 0:
         p.error("workload and window values must be positive")
@@ -172,7 +178,7 @@ def main():
                   "--tls-key", str(certdir / "key.pem"),
                   "--metrics-addr", f"127.0.0.1:{metrics_port}",
                   "--coordinator-file", str(out / "coordinator.json")],
-        "publisher": [str(load), "publish", *common, "--duration", str(args.duration + 20),
+        "publisher": [str(load), "publish", *common, "--duration", str(args.duration + 20 + join_span),
                       "--bitrate", str(args.bitrate), "--fps", str(args.fps),
                       "--group-frames", str(args.group_frames)],
         "subscribers": [str(load), "subscribe", *common, "--duration", str(args.duration),
@@ -183,6 +189,8 @@ def main():
                         "--stream-receive-window", str(args.stream_receive_window),
                         "--max-uni-streams", str(args.max_uni_streams)],
     }
+    if args.stall_stagger:
+        commands["subscribers"] += ["--stall-stagger", str(args.stall_stagger)]
     viewer_link = ViewerLink(port, args.viewer_link_mbps) if args.viewer_link_mbps is not None else None
     if viewer_link:
         commands["subscribers"] += ["--alternate-client",str(args.clients-1),
@@ -298,7 +306,8 @@ def main():
         wait_until(lambda: any(e.get("type") == "ready" for e in events(out / "publisher.jsonl")), "publisher acceptance")
         launch("subscribers")
         wait_until(lambda: len({e.get("client") for e in events(out / "subscribers.jsonl")
-                                if e.get("type") == "ready"}) == args.clients, "all subscribers")
+                                if e.get("type") == "ready"}) == args.clients, "all subscribers",
+                   seconds=15 + join_span)
         deadline = time.monotonic() + args.duration + 15
         while processes["subscribers"].poll() is None:
             for role in ("relay", "publisher"):

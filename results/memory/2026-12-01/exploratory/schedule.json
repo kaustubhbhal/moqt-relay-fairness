@@ -1,0 +1,29 @@
+{
+  "note": "Exploratory single runs, executed sequentially in this order on one host; not a randomized matrix.",
+  "runs": [
+    {
+      "directory": "smoke-stock",
+      "description": "4 stalled x 16 tracks, stagger 5 s, stock"
+    },
+    {
+      "directory": "smoke-ours-latest",
+      "description": "same workload, 0005 latest at 145 ms"
+    },
+    {
+      "directory": "smoke-ours-skip",
+      "description": "same workload, 0005 skip at 145 ms"
+    },
+    {
+      "directory": "smoke-ours-skip-w16k",
+      "description": "same as smoke-ours-skip with a 16 KiB stream receive window (QUIC-buffer check)"
+    },
+    {
+      "directory": "gib-stock",
+      "description": "40 stalled x 16 tracks + 8 healthy, stagger 5 s, stock"
+    },
+    {
+      "directory": "gib-ours-skip",
+      "description": "same workload, 0005 skip at 145 ms"
+    }
+  ]
+}

@@ -1,5 +1,7 @@
 # MoQT relay fairness team handoff
 
+> **Update, December 2, 2026 (Rudra).** The Report II memory request now has a result: with the relay limited to 2 GiB, staggered stalled viewers got the stock relay OOM-killed in 3/3 runs while ours (new patch 0006) held 80 MiB. See the [results write-up](memory-experiment-writeup.md), the [experiment guide](relay-out-of-memory.md) and the [EC2 handoff](ec2-handoff.md) for repeating it on separate machines. Patch 0006 also fixes a memory leak in 0005 that affected stalled viewers under `skip`. Sections 10–11 below predate these results.
+
 Prepared December 1, 2026 for a Group 16 teammate taking over implementation, experiments, or the final write-up. The project state described here is commit `a9bd92bf2531e6db4a06abb4fe1d7a68dff3ebca` on `codex/local-testbed`, which was also the remote branch head when this handoff was prepared. The measurements were collected November 10, 2026, with some UTC timestamps extending into November 11. No new performance experiments were run for this handoff.
 
 We have working first versions of **per-session DRR bandwidth scheduling** and **fixed retained-payload budgets**, with separate local experiments supporting each. We do not yet have an evaluated combined policy that both isolates resources and keeps overloaded or temporarily stalled subscribers receiving useful live media. That is the central unfinished part of the project.

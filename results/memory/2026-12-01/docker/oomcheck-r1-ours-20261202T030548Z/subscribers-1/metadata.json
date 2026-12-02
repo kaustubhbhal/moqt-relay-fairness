@@ -1,0 +1,180 @@
+{
+  "role": "subscribers-1",
+  "rank": 3,
+  "hostname": "460721de5410",
+  "platform": "Linux-6.12.5-linuxkit-aarch64-with-glibc2.36",
+  "python": "3.11.2",
+  "environment": {
+    "RUST_LOG": "warn",
+    "TOKIO_WORKER_THREADS": "4"
+  },
+  "process_sampling_interval_seconds": 1,
+  "slurm": {
+    "SLURM_JOB_ID": "docker-20261202T030548Z",
+    "SLURM_PROCID": "3"
+  },
+  "configuration": {
+    "clients": 8,
+    "stall_clients": 6,
+    "duration": 48.0,
+    "stall_after": 3.0,
+    "stall_for": 40.0,
+    "stall_stagger": 5.0,
+    "application_mbps": 2048.0,
+    "scheduler": "drr",
+    "session_buffer_bytes": 16777216,
+    "global_reservation": "object",
+    "global_buffer_bytes": 16777216,
+    "max_group_bytes": 32768,
+    "bitrate": 4000000,
+    "fps": 30,
+    "group_frames": 30,
+    "tracks": 16,
+    "extra_track_clients": 6,
+    "receive_window": 262144,
+    "stream_receive_window": 65536,
+    "max_uni_streams": 64,
+    "track_bitrates": [],
+    "track_priorities": [],
+    "delivery_timeout_ms": 150,
+    "max_subgroup_age_ms": 145,
+    "subgroup_timeout_action": "skip",
+    "frame_subgroups": true,
+    "frame_file": "/work/fixtures/live-frames.bin",
+    "frame_sha256": "7a44e41fb7babf66272ba58f44df428216146f51868389c86edd3a9385214815",
+    "allow_policy_termination": true
+  },
+  "cgroup_memory": {
+    "version": 2,
+    "path": "/load",
+    "limit_bytes": null,
+    "limit_path": null,
+    "current_bytes": 39321600,
+    "peak_bytes": 43417600,
+    "events": {
+      "low": 0,
+      "high": 0,
+      "max": 0,
+      "oom": 0,
+      "oom_kill": 0,
+      "oom_group_kill": 0
+    },
+    "pressure": {
+      "some": {
+        "avg10": 0.0,
+        "avg60": 0.0,
+        "avg300": 0.0,
+        "total": 0.0
+      },
+      "full": {
+        "avg10": 0.0,
+        "avg60": 0.0,
+        "avg300": 0.0,
+        "total": 0.0
+      }
+    },
+    "stat": {
+      "anon": 36700160,
+      "file": 450560,
+      "kernel": 643072,
+      "sock": 0,
+      "slab": 162640
+    }
+  },
+  "binaries": {
+    "relay_binary": "/opt/moqt/.local/relay-variants/87ba8c36d1d9b8f7/moq-relay-ietf",
+    "load_binary": "/opt/moqt/.local/relay-variants/87ba8c36d1d9b8f7/clients/8ae3eb23caa01fb8/moqt-load",
+    "binary_sha256": {
+      "relay": "cc7a4852171eb43a4cd820092710cbb8b060d0914a56fa110c17cc7b781c73d4",
+      "load": "67261634d8a53fb3e9e5f0cd9e53dfc0c817bbb2c933083ce19357fe8a7c705e"
+    },
+    "build_manifest_path": "/opt/moqt/.local/relay-variants/87ba8c36d1d9b8f7/clients/8ae3eb23caa01fb8/build.json",
+    "build_manifest": {
+      "base_revision": "3b2b584b47e4a18f3a6bf48dc9a665c736743443",
+      "patch_sha256": "87ba8c36d1d9b8f7dcbc4eb01fb09934c9b054da0961a0ba91417335163f9e18",
+      "patch": "/opt/moqt/patches/0006-bounded-watch-wakers.patch",
+      "binary": "/opt/moqt/.local/relay-variants/87ba8c36d1d9b8f7/moq-relay-ietf",
+      "binary_sha256": "cc7a4852171eb43a4cd820092710cbb8b060d0914a56fa110c17cc7b781c73d4",
+      "build_command": [
+        "cargo",
+        "+1.90.0",
+        "build",
+        "--release",
+        "--locked",
+        "-p",
+        "moq-relay-ietf",
+        "--features",
+        "metrics-prometheus"
+      ],
+      "rustc": "rustc 1.90.0 (1159e78c4 2025-09-14)",
+      "client_binary": "/opt/moqt/.local/relay-variants/87ba8c36d1d9b8f7/clients/8ae3eb23caa01fb8/moqt-load",
+      "client_binary_sha256": "67261634d8a53fb3e9e5f0cd9e53dfc0c817bbb2c933083ce19357fe8a7c705e",
+      "client_source_sha256": "8ae3eb23caa01fb8c6a40770900f7cbe1cec7f6bf7b0080994ebd55cdc8f8efa",
+      "client_features": [
+        "live-resync"
+      ],
+      "manifest_path": "/opt/moqt/.local/relay-variants/87ba8c36d1d9b8f7/clients/8ae3eb23caa01fb8/build.json"
+    }
+  },
+  "relay_policy_flags": [
+    "--application-mbps",
+    "2048.0",
+    "--scheduler",
+    "drr",
+    "--session-buffer-bytes",
+    "16777216",
+    "--global-reservation",
+    "object",
+    "--global-buffer-bytes",
+    "16777216",
+    "--max-group-bytes",
+    "32768",
+    "--max-subgroup-age-ms",
+    "145",
+    "--subgroup-timeout-action",
+    "skip"
+  ],
+  "cpu": {
+    "command": [
+      "lscpu"
+    ],
+    "returncode": 0,
+    "stdout": "Architecture:                         aarch64\nCPU op-mode(s):                       64-bit\nByte Order:                           Little Endian\nCPU(s):                               12\nOn-line CPU(s) list:                  0-11\nVendor ID:                            Apple\nModel name:                           -\nModel:                                0\nThread(s) per core:                   1\nCore(s) per cluster:                  12\nSocket(s):                            -\nCluster(s):                           1\nStepping:                             0x0\nBogoMIPS:                             48.00\nFlags:                                fp asimd evtstrm aes pmull sha1 sha2 crc32 atomics fphp asimdhp cpuid asimdrdm jscvt fcma lrcpc dcpop sha3 asimddp sha512 asimdfhm dit uscat ilrcpc flagm sb paca pacg dcpodp flagm2 frint i8mm bf16 bti\nVulnerability Gather data sampling:   Not affected\nVulnerability Itlb multihit:          Not affected\nVulnerability L1tf:                   Not affected\nVulnerability Mds:                    Not affected\nVulnerability Meltdown:               Not affected\nVulnerability Mmio stale data:        Not affected\nVulnerability Reg file data sampling: Not affected\nVulnerability Retbleed:               Not affected\nVulnerability Spec rstack overflow:   Not affected\nVulnerability Spec store bypass:      Vulnerable\nVulnerability Spectre v1:             Mitigation; __user pointer sanitization\nVulnerability Spectre v2:             Not affected\nVulnerability Srbds:                  Not affected\nVulnerability Tsx async abort:        Not affected\n",
+    "stderr": ""
+  },
+  "memory": {
+    "command": [
+      "free",
+      "-b"
+    ],
+    "returncode": 0,
+    "stdout": "               total        used        free      shared  buff/cache   available\nMem:     12528816128   963981312  2370019328      700416  9424191488 11564834816\nSwap:     1073737728           0  1073737728\n",
+    "stderr": ""
+  },
+  "interfaces": {
+    "command": [
+      "ip",
+      "-brief",
+      "address"
+    ],
+    "returncode": 0,
+    "stdout": "lo               UNKNOWN        127.0.0.1/8 ::1/128 \ntunl0@NONE       DOWN           \ngre0@NONE        DOWN           \ngretap0@NONE     DOWN           \nerspan0@NONE     DOWN           \nip_vti0@NONE     DOWN           \nip6_vti0@NONE    DOWN           \nsit0@NONE        DOWN           \nip6tnl0@NONE     DOWN           \nip6gre0@NONE     DOWN           \neth0@if36        UP             172.17.0.2/16 \n",
+    "stderr": ""
+  },
+  "routes": {
+    "command": [
+      "ip",
+      "route"
+    ],
+    "returncode": 0,
+    "stdout": "default via 172.17.0.1 dev eth0 \n172.17.0.0/16 dev eth0 proto kernel scope link src 172.17.0.2 \n",
+    "stderr": ""
+  },
+  "clock": {
+    "command": [
+      "chronyc",
+      "tracking"
+    ],
+    "error": "[Errno 2] No such file or directory: 'chronyc'"
+  }
+}

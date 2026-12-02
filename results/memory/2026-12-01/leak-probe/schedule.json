@@ -1,0 +1,13 @@
+{
+  "note": "Constant-stall probes: 8 stalled 16-track viewers paused together for 180 s, 4 healthy viewers; run sequentially, 0005 then 0006.",
+  "runs": [
+    {
+      "directory": "leak-drr-skip",
+      "description": "0005 (patch 861b6702) with DRR and skip at 145 ms"
+    },
+    {
+      "directory": "leak-0006-drr-skip",
+      "description": "0006 (patch 87ba8c36): 0005 plus bounded watch-state waker registration"
+    }
+  ]
+}
