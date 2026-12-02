@@ -1,0 +1,45 @@
+{
+  "note": "Docker Desktop (Linux VM, 12 CPUs, 11.7 GiB) on an Apple M2 Max. All four worker roles share one container; only the relay worker and relay sit in a cgroup with memory.max and memory.swap.max=0. Runs listed in execution order.",
+  "runs": [
+    {
+      "directory": "oomcheck-r1-stock-20261202T030531Z",
+      "description": "forced check: 6 stalled x 16 tracks, 2 healthy, stock under a 128 MiB limit"
+    },
+    {
+      "directory": "oomcheck-r1-ours-20261202T030548Z",
+      "description": "forced check: same workload and limit, 0006"
+    },
+    {
+      "directory": "calib-r1-stock-20261202T030722Z",
+      "description": "calibration: 64 stalled x 16 tracks, 8 healthy, stock, no limit"
+    },
+    {
+      "directory": "calib-r1-ours-20261202T031829Z",
+      "description": "calibration: same workload, 0006, no limit"
+    },
+    {
+      "directory": "oom-r1-stock-20261202T033015Z",
+      "description": "comparison repeat 1: same workload, stock under a 2 GiB relay limit"
+    },
+    {
+      "directory": "oom-r1-ours-20261202T033408Z",
+      "description": "comparison repeat 1: same workload, 0006 under a 2 GiB relay limit"
+    },
+    {
+      "directory": "oom-r2-ours-20261202T034515Z",
+      "description": "comparison repeat 2: same workload, 0006 under a 2 GiB relay limit"
+    },
+    {
+      "directory": "oom-r2-stock-20261202T035621Z",
+      "description": "comparison repeat 2: same workload, stock under a 2 GiB relay limit"
+    },
+    {
+      "directory": "oom-r3-stock-20261202T040014Z",
+      "description": "comparison repeat 3: same workload, stock under a 2 GiB relay limit"
+    },
+    {
+      "directory": "oom-r3-ours-20261202T040406Z",
+      "description": "comparison repeat 3: same workload, 0006 under a 2 GiB relay limit"
+    }
+  ]
+}

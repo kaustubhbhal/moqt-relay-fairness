@@ -1,0 +1,49 @@
+{
+  "relay": "stock",
+  "relay_memory_max": 134217728,
+  "action": null,
+  "patch_sha256": null,
+  "workload": {
+    "MOQT_ALLOW_POLICY_TERMINATION": "1",
+    "MOQT_BITRATE": "4000000",
+    "MOQT_CLIENTS": "8",
+    "MOQT_DELIVERY_TIMEOUT_MS": "150",
+    "MOQT_DURATION": "48.0",
+    "MOQT_EXTRA_TRACK_CLIENTS": "6",
+    "MOQT_FPS": "30",
+    "MOQT_FRAME_FILE": "/work/fixtures/live-frames.bin",
+    "MOQT_FRAME_SUBGROUPS": "1",
+    "MOQT_GROUP_FRAMES": "30",
+    "MOQT_LOAD_BINARY": "/opt/moqt/.local/relay-variants/87ba8c36d1d9b8f7/clients/8ae3eb23caa01fb8/moqt-load",
+    "MOQT_MAX_UNI_STREAMS": "64",
+    "MOQT_RECEIVE_WINDOW": "262144",
+    "MOQT_RELAY_BINARY": "/opt/moqt/.local/stock/moq-relay-ietf",
+    "MOQT_STALL_AFTER": "3",
+    "MOQT_STALL_CLIENTS": "6",
+    "MOQT_STALL_FOR": "40.0",
+    "MOQT_STALL_STAGGER": "5.0",
+    "MOQT_STREAM_RECEIVE_WINDOW": "65536",
+    "MOQT_TRACKS": "16"
+  },
+  "host_cpus": 12,
+  "host_memory_bytes": 12528816128,
+  "kernel": "6.12.5-linuxkit",
+  "git_commit": "c66d03fe80bb395ba16280286c4ce619be2534c4",
+  "git_status": " M .gitignore\n M scripts/ice_worker.py\n M tests/test_memory_pressure.py\n?? docker/\n?? scripts/docker_memory_pair.sh\n?? scripts/docker_memory_run.py\n?? \"text thread.pdf\"\n",
+  "worker_exit_codes": [
+    1,
+    1,
+    1,
+    1
+  ],
+  "relay_cgroup_events": {
+    "low": 0,
+    "high": 0,
+    "max": 62,
+    "oom": 1,
+    "oom_kill": 1,
+    "oom_group_kill": 0
+  },
+  "relay_cgroup_peak_bytes": 134279168,
+  "load_cgroup_peak_bytes": 62046208
+}

@@ -1,6 +1,6 @@
 # Making the relay run out of memory
 
-Report II feedback asked for an experiment where memory is the bottleneck, beyond toy examples, and whether the relay can actually run out of memory with realistic specs. This experiment does that. Viewers that stop reading at different moments make the stock relay grow by about 52 MiB each. In repeated local runs, 40 of them took stock to 2.1 GiB; under a 2 GiB limit on PACE that is the point where it should be killed, taking every viewer with it. Our relay (patch 0006) served the same 40 viewers at 67–68 MiB with under 2 MiB of stored media, and returned each stalled viewer to live video within 55 ms.
+Report II feedback asked for an experiment where memory is the bottleneck, beyond toy examples, and whether the relay can actually run out of memory with realistic specs. This experiment does that. Viewers that stop reading at different moments make the stock relay grow by 44–52 MiB each. With the relay limited to 2 GiB in a Linux container, stock was killed by the kernel in all three runs, about 230 s in with 46 viewers stalled, and its eight healthy viewers went from 30 fresh frames/s to nothing for the remaining two minutes. Our relay (patch 0006) served the same 64 stalled and 8 healthy viewers under the same limit at 80–82 MiB, kept the healthy viewers at 30 fresh frames/s, and returned every stalled viewer to live video on its original subscription within about 0.65 s.
 
 ## Why stock grows: 128 subgroups per stalled subscription
 
@@ -20,6 +20,41 @@ Our relay with `skip` (patches 0005 and 0006) resets a subgroup whose forwarding
 `--stall-stagger S` makes stalled client *k* (global ID) connect *k × S* seconds late. Each stalled viewer requests every track, reads for `--stall-after` seconds, stops reading for `--stall-for` seconds, then resumes on the same subscription. Healthy viewers watch track 0 throughout. Joining one at a time keeps the offered load low: only one stalled viewer receives its 16-track bundle at any moment. `--stall-for` exceeds the join span, so every stalled viewer is paused at once before the first resumes.
 
 Both relays use the same client binary and settings: 16 tracks at 4 Mbit/s and 30 frames/s, one independently decodable JPEG per subgroup (`fixtures/live-frames.bin`), 150 ms delivery timeout, 256 KiB/64 KiB receive windows and 64 incoming streams. Ours adds DRR with the application rate far above demand, object admission with a 32 KiB subgroup maximum, 16 MiB session and global budgets, and `skip` at 145 ms.
+
+## The relay running out of memory (Docker, 2 GiB limit)
+
+We ran the PACE workload in Docker Desktop's Linux VM on the same Apple M2 Max (12 CPUs, 11.7 GiB, cgroup v2). One container per run starts all four worker roles from the PACE launcher. Only the relay worker and the relay it starts sit in a cgroup with `memory.max` set and `memory.swap.max` at 0, as the relay has its own node on PACE; the publisher and both viewer generators share an unlimited sibling. 64 stalled viewers each request all 16 tracks and join 5 s apart; 8 healthy viewers watch track 0 for 348 s. Both relays use the same image, client and workload as `submit_memory_pair.sh`; ours is 0006 with `skip`. Every process shares one clock, so freshness uses the 150 ms threshold.
+
+**Calibration without a limit.** Stock peaked at 2,849 MiB, 44.2 MiB per stalled viewer. 0006 peaked at 82 MiB. Both completed, with 64/64 stalled viewers recovered and no client errors. The publisher peaked near 10 MiB and the viewer generators at 64–88 MiB. A 2 GiB limit therefore falls about 46 viewers into stock's schedule and sits 25 times above our relay's peak.
+
+![Stock's memory climbs into the 2 GiB limit and the kernel kills it at 231 s; healthy viewers' fresh frames drop from 30/s to zero. Our relay stays near 80 MiB and keeps 30 fresh frames/s.](figures/relay-out-of-memory-docker.png)
+
+| Three repeats, relay limited to 2 GiB | Stock | Ours (0006, `skip`) |
+| --- | ---: | ---: |
+| Outcome | **Killed by the kernel in 3/3 runs** (exit −9, one `oom_kill` each) | **Completed 3/3 runs** |
+| When | 230.1–231.4 s, with 46 viewers stalled | — |
+| Peak relay RSS | 2,033–2,039 MiB, at the limit | 80.3–82.1 MiB |
+| Healthy viewers: fresh frames/s in the minute before stock died | 29.6–29.9 | 30.0 throughout |
+| Healthy viewers: longest gap between fresh frames | 117–119 s, the rest of the run | 50–66 ms |
+| Stalled viewers back to fresh media | 0/64 — the relay was gone before any resumed | 64/64; median 594–634 ms, slowest 605–642 ms |
+| Client errors, ended subscriptions | — every viewer stopped receiving when the relay died, and the harness ended the run | 0, 0 |
+
+The stalled viewers alone pushed stock out of memory, and the failure took down everyone: the eight viewers that never stopped reading lost their video at the same instant. Under the same limit our relay never came close.
+
+A forced check with a 128 MiB limit and six stalled viewers produced the same contrast in seconds: stock was OOM-killed while 0006 served every viewer at a 28.5 MiB peak. Building that check exposed a harness bug, now fixed: the worker hashed the 268 MB relay binary with a single read, so a tight limit killed the worker before the relay started. Hashes now stream.
+
+**Recovery timing.** In Docker every stalled viewer on our relay recovered about 600 ms after resuming. Each recovery equalled the wait for the start of the next one-second media group plus 14–30 ms, and all viewers resumed at the same point in that cycle because their joins are exactly 5 s apart. On macOS the same relay recovered within the current group, in a median of 37 ms. Our relay therefore returns a viewer to live within about one group, here one second, but not always faster than stock: in Docker calibration stock recovered in a median of 290 ms, after first sending each viewer its pinned stale pictures. Resuming later within the same group, as the `latest` path already does, would remove that wait.
+
+[Docker runs](../results/memory/2026-12-01/docker/) (the forced check, the calibration pair and all six comparison runs, including the failed stock runs) · reproduce from the repository root:
+
+```bash
+docker build -f docker/Dockerfile -t moqt-memory .          # stock, 0006 and the client for Linux
+scripts/docker_memory_pair.sh calib 1 max                    # calibration, no limit
+for r in 1 2 3; do scripts/docker_memory_pair.sh oom "$r" 2G; done
+python3 scripts/memory_pressure.py results/docker/oom-r1-* --clocks-verified --save
+```
+
+Docker Desktop needs about 8 GiB or more of memory and 8 CPUs.
 
 ## Local results (Apple M2 Max, 32 GiB, no memory limit)
 
@@ -99,10 +134,10 @@ Each role writes `memory.jsonl` directly to shared storage once a second: proces
 
 ## What this shows and what it does not
 
-- Supported locally: stock's memory grows with the number of distinct stalled subscriptions, at a measured rate, to GiB scale. Our relay (0006) bounds stored media and uses about 1/30 of stock's peak, while returning stalled viewers to live media on their original subscriptions.
-- Pending PACE: that a configured relay limit kills stock and every viewer loses service, while ours stays under the same limit.
+- Shown: stock's memory grows with the number of distinct stalled subscriptions, at a measured rate, to GiB scale. Under a 2 GiB cgroup limit the kernel killed it in every run and all viewers, including healthy ones, lost service. Our relay (0006) completed every run under the same limit at about 1/25 of the limit, and returned stalled viewers to live media on their original subscriptions within about one media group.
+- Not yet shown: the same comparison on separate hosts. Every result here shares one machine; PACE (`submit_memory_pair.sh`) or EC2 would separate the relay from load generation.
 - Not supported: that our relay's total memory is bounded. Its budgets cover stored media only. 0005 leaked while viewers were stalled; 0006 removes that leak and held RSS flat in a 180 s probe, but connection, task and QUIC state still grow with the number of sessions.
-- The limit is a Slurm per-node allocation, not the machine's physical RAM. The same arithmetic scales: a 64 GiB relay holds about 20,000 stalled subscriptions on stock.
+- The limit is a cgroup memory limit, as a container platform or Slurm's `--mem` enforces, not the machine's physical RAM. The same arithmetic scales: at 2.8–3.2 MiB per stalled subscription, a 64 GiB relay holds about 20,000 stalled subscriptions on stock.
 - RSS includes allocator and QUIC state beyond media payload. Stock exposes no payload counter; our `moq_relay_stored_payload_bytes` covers our relay only.
 - Viewers that stall together share pinned media, so the stagger matters. Real stalls arrive at independent times, which is the case modeled here.
 - Each stalled viewer requests 16 tracks to reach GiB scale with 64 connections. A single-track audience would need 16 times as many stalled viewers for the same memory.
