@@ -87,5 +87,46 @@ class DockerLauncherTests(unittest.TestCase):
         self.assertEqual(w["MOQT_EXTRA_TRACK_CLIENTS"], w["MOQT_STALL_CLIENTS"])
 
 
+class MultihostAndArchiveTests(unittest.TestCase):
+    def test_only_the_relay_container_is_memory_limited(self):
+        import argparse
+        from multihost_memory_run import docker_command
+        for mode in ("ssh", "docker-network"):
+            args = argparse.Namespace(mode=mode, remote_repo="/home/ubuntu/repo", shared="/mnt/moqt", user="1000:1000",
+                                      network="moqt-net", image="moqt-memory")
+            relay = docker_command(args, 0, "relay-host", "c0", {"MOQT_CLIENTS": "72"}, 2 * 2**30)
+            viewer = docker_command(args, 2, "gen-a", "c2", {"MOQT_CLIENTS": "72"}, 2 * 2**30)
+            self.assertEqual(relay[relay.index("--memory") + 1], str(2 * 2**30))
+            self.assertEqual(relay[relay.index("--memory-swap") + 1], str(2 * 2**30), "the relay must not swap")
+            self.assertNotIn("--memory", viewer)
+            self.assertIn("SLURM_PROCID=2", viewer)
+            self.assertEqual(viewer[-3:], ["moqt-memory", "python3", "scripts/ice_worker.py"])
+            unlimited = docker_command(args, 0, "relay-host", "c0", {}, "max")
+            self.assertNotIn("--memory", unlimited)
+        ssh = argparse.Namespace(mode="ssh", remote_repo="/r", shared="/s", user=None, network="n", image="i")
+        command = docker_command(ssh, 0, "h", "c", {}, "max")
+        self.assertEqual(command[command.index("--network") + 1], "host")
+
+    def test_worker_runs_are_archived_without_private_keys(self):
+        import gzip
+        from archive_results import archive_worker_run, is_worker_layout
+        with tempfile.TemporaryDirectory() as tmp:
+            run, dest = Path(tmp, "run"), Path(tmp, "out")
+            (run / "certs").mkdir(parents=True)
+            (run / "certs/key.pem").write_text("PRIVATE")
+            (run / "relay").mkdir()
+            (run / "relay/metadata.json").write_text("{}")
+            (run / "relay/memory.jsonl").write_text('{"rss_bytes": 1}\n')
+            (run / "launcher.json").write_text("{}")
+            (run / "rank-0.log").write_text("log")
+            dest.mkdir()
+            self.assertTrue(is_worker_layout(run))
+            archive_worker_run(run, dest)
+            files = sorted(str(f.relative_to(dest)) for f in dest.rglob("*") if f.is_file())
+            self.assertEqual(files, ["launcher.json", "rank-0.log.gz", "relay/memory.jsonl.gz", "relay/metadata.json"])
+            self.assertFalse(any("key" in f or "cert" in f for f in files))
+            self.assertEqual(gzip.open(dest / "relay/memory.jsonl.gz", "rt").read(), '{"rss_bytes": 1}\n')
+
+
 if __name__ == "__main__":
     unittest.main()
