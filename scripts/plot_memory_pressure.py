@@ -65,24 +65,33 @@ def main():
     fig, (memory, frames) = plt.subplots(2, 1, figsize=(9.4, 6.4), sharex=True, layout="constrained",
                                          height_ratios=[3, 2])
     stalled_axis = memory.twinx()
+    used = []
     for index, run in enumerate(runs):
+        # Keep stock red and ours teal; a second run of the same kind takes the next free color.
+        color = COLORS[run["kind"]]
+        if color in used:
+            color = next(c for c in PALETTE if c not in used)
+        used.append(color)
         if args.labels:
-            color, label = PALETTE[index % len(PALETTE)], args.labels[index]
+            label = args.labels[index]
         else:
-            color = COLORS[run["kind"]]
             label = "stock relay" if run["kind"] == "stock" else "our relay"
         x, y = zip(*run["rss"])
         memory.plot(x, y, color=color, lw=2, label=f"{label} RSS")
         if run["failed"] and run["last_rss_s"] is not None:
             memory.plot(run["last_rss_s"], y[-1], marker="X", ms=11, color=color, zorder=5)
             memory.annotate("relay killed", (run["last_rss_s"], y[-1]), textcoords="offset points",
-                            xytext=(8, -4), color=color, fontsize=9)
+                            xytext=(10, -16), color=color, fontsize=9)
         frames.plot(*run["fps"], color=color, lw=1.6, label=label)
-    if runs[0]["limit"]:
-        memory.axhline(runs[0]["limit"], color="#555", ls="--", lw=1)
-        memory.annotate(f"memory limit {runs[0]['limit'] / 1024:.1f} GiB", (0, runs[0]["limit"]),
-                        textcoords="offset points", xytext=(4, 4), fontsize=9, color="#555")
-    pauses, resumes = runs[0]["stalled"]
+    limit = next((run["limit"] for run in runs if run["limit"]), None)
+    if limit and limit < 2**40:  # an unlimited cgroup reports no finite limit
+        memory.axhline(limit, color="#555", ls="--", lw=1)
+        memory.annotate(f"relay memory limit {limit / 1024:.1f} GiB", (1, limit),
+                        xycoords=("axes fraction", "data"), textcoords="offset points",
+                        xytext=(-4, 4), ha="right", fontsize=9, color="#555")
+        memory.set_ylim(0, limit * 1.12)
+    # A relay that died ends its viewers' schedule early; use the fullest one.
+    pauses, resumes = max((run["stalled"] for run in runs), key=lambda pr: len(pr[0]) + len(pr[1]))
     times = sorted({0, *pauses, *resumes})
     count = [sum(p <= t for p in pauses) - sum(r <= t for r in resumes) for t in times]
     stalled_axis.step(times, count, where="post", color="#888", lw=1, ls=":")
@@ -90,7 +99,7 @@ def main():
     stalled_axis.set_ylim(0, max(count + [1]) * 1.15)
     memory.set_ylabel("relay resident memory (MiB)")
     memory.set_ylim(bottom=0)
-    memory.legend(loc="upper left", frameon=False)
+    memory.legend(loc="center right", frameon=False)
     memory.set_title(args.title, loc="left")
     frames.set_ylabel(f"per healthy viewer\n{runs[0]['fresh_label']}")
     frames.set_xlabel("seconds since the first viewer joined")
