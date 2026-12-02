@@ -42,6 +42,18 @@ class IceIsolationTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 experiment_options(bad, 4)
 
+    def test_egress_cap_is_passed_alone_or_with_drr(self):
+        options, flags = experiment_options({"MOQT_EGRESS_MBPS": "12"}, 4)
+        self.assertEqual(flags, ["--egress-mbps", "12.0"])
+        self.assertEqual(options["egress_mbps"], 12.0)
+        _, flags = experiment_options({"MOQT_EGRESS_MBPS": "12", "MOQT_SCHEDULER": "drr",
+                                       "MOQT_APPLICATION_MBPS": "11.4"}, 4)
+        self.assertEqual(flags[flags.index("--egress-mbps") + 1], "12.0")
+        self.assertEqual(flags[flags.index("--application-mbps") + 1], "11.4")
+        for bad in ("0", "-1", "inf", "nan"):
+            with self.assertRaises(ValueError):
+                experiment_options({"MOQT_EGRESS_MBPS": bad}, 4)
+
     def test_binary_manifest_rejects_either_mismatched_executable(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

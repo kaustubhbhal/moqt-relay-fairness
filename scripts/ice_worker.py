@@ -40,6 +40,9 @@ POLICY_OPTIONS = {
     "MOQT_GLOBAL_RESERVATION": ("global_reservation", "--global-reservation", str),
     "MOQT_GLOBAL_BUFFER_BYTES": ("global_buffer_bytes", "--global-buffer-bytes", int),
     "MOQT_MAX_GROUP_BYTES": ("max_group_bytes", "--max-group-bytes", int),
+    # Aggregate outgoing UDP-payload cap (0001 and later patches). Unlike the
+    # application rate, it can be applied identically to a near-stock relay.
+    "MOQT_EGRESS_MBPS": ("egress_mbps", "--egress-mbps", float),
 }
 WORKLOAD_OPTIONS = {
     "MOQT_BITRATE": ("bitrate", "--bitrate", 4_000_000),
@@ -88,9 +91,9 @@ def experiment_options(environment, clients):
         elif name == "global_reservation":
             if value not in ("group", "object"):
                 raise ValueError("MOQT_GLOBAL_RESERVATION must be group or object")
-        elif name == "application_mbps":
+        elif name in ("application_mbps", "egress_mbps"):
             if not math.isfinite(value) or not 0 < value < 1e9:
-                raise ValueError("MOQT_APPLICATION_MBPS must be positive and finite")
+                raise ValueError(f"{variable} must be positive and finite")
         elif value < 0:
             raise ValueError(f"{variable} must be nonnegative")
         options[name] = value
