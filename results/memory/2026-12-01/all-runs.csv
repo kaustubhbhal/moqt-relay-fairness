@@ -1,0 +1,31 @@
+experiment,run,relay,patch,policy,relay_memory_limit_mib,stalled_viewers,tracks_per_stalled_viewer,healthy_viewers,stall_stagger_s,completed,relay_killed,relay_exit,oom_kills,killed_at_s,stalled_at_kill,baseline_rss_mib,peak_rss_mib,rss_growth_per_stalled_viewer_mib,stored_payload_peak_mib,healthy_min_fresh_fps,healthy_max_gap_ms,healthy_p99_fresh_age_ms,stalled_recovered,recovery_median_ms,recovery_worst_ms,client_errors,terminated_subscriptions
+"Docker, relay cgroup limit",oomcheck-r1-stock-20261202T030531Z,stock,,,128,4,16,2,5.0,False,True,-9,1,15.5,3,15.3,117.8,25.62,,8.7,32741.0,8.0,0,,,0,0
+"Docker, relay cgroup limit",oomcheck-r1-ours-20261202T030548Z,ours,87ba8c36d1d9b8f7,skip,128,6,16,2,5.0,True,False,,0,,,15.4,22.8,1.23,1.27,30.0,49.0,9.0,6,587.0,592.0,0,0
+"Docker, relay cgroup limit",calib-r1-stock-20261202T030722Z,stock,,,,64,16,8,5.0,True,False,,0,,,18.1,2849.0,44.23,,30.0,166.0,9.0,64,290.0,324.0,0,0
+"Docker, relay cgroup limit",calib-r1-ours-20261202T031829Z,ours,87ba8c36d1d9b8f7,skip,,64,16,8,5.0,True,False,,0,,,18.1,81.8,0.99,1.27,30.0,54.0,10.0,64,600.0,615.0,0,0
+"Docker, relay cgroup limit",oom-r1-stock-20261202T033015Z,stock,,,2048,47,16,8,5.0,False,True,-9,1,231.2,46,17.8,2038.3,42.99,,19.8,117514.0,10.0,0,,,0,0
+"Docker, relay cgroup limit",oom-r1-ours-20261202T033408Z,ours,87ba8c36d1d9b8f7,skip,2048,64,16,8,5.0,True,False,,0,,,18.0,82.1,1.0,1.53,30.0,66.0,9.0,64,634.0,642.0,0,0
+"Docker, relay cgroup limit",oom-r2-ours-20261202T034515Z,ours,87ba8c36d1d9b8f7,skip,2048,64,16,8,5.0,True,False,,0,,,16.3,80.7,1.01,1.53,30.0,50.0,10.0,64,594.0,605.0,0,0
+"Docker, relay cgroup limit",oom-r2-stock-20261202T035621Z,stock,,,2048,47,16,8,5.0,False,True,-9,1,231.4,46,18.0,2032.7,42.87,,19.9,116744.0,8.0,0,,,0,0
+"Docker, relay cgroup limit",oom-r3-stock-20261202T040014Z,stock,,,2048,46,16,8,5.0,False,True,-9,1,230.1,46,18.0,2039.1,43.94,,19.7,118688.0,10.0,0,,,0,0
+"Docker, relay cgroup limit",oom-r3-ours-20261202T040406Z,ours,87ba8c36d1d9b8f7,skip,2048,64,16,8,5.0,True,False,,0,,,16.1,80.3,1.0,1.53,30.0,54.0,10.0,64,604.0,618.0,0,0
+Local matrix: stock vs 0006,stock-r1,stock,,,,40,16,8,5.0,True,False,,,,,24.2,2112.3,52.2,,30.0,171.0,6.0,40,318.0,379.0,0,0
+Local matrix: stock vs 0006,skip-r1,ours,87ba8c36d1d9b8f7,skip,,40,16,8,5.0,True,False,,,,,24.3,67.5,1.08,1.27,30.0,44.0,7.0,40,37.0,47.0,0,0
+Local matrix: stock vs 0006,skip-r2,ours,87ba8c36d1d9b8f7,skip,,40,16,8,5.0,True,False,,,,,24.3,67.6,1.08,1.27,30.0,49.0,8.0,40,27.0,54.0,0,0
+Local matrix: stock vs 0006,stock-r2,stock,,,,40,16,8,5.0,True,False,,,,,24.1,2121.6,52.44,,30.0,144.0,8.0,40,344.0,381.0,0,0
+Local matrix: stock vs 0006,stock-r3,stock,,,,40,16,8,5.0,True,False,,,,,23.6,2104.2,52.01,,29.4,2201.0,30.0,40,498.0,2188.0,0,0
+Local matrix: stock vs 0006,skip-r3,ours,87ba8c36d1d9b8f7,skip,,40,16,8,5.0,True,False,,,,,24.0,67.0,1.07,1.37,30.0,50.0,14.0,40,29.0,33.0,0,0
+Local matrix: stock vs 0005,skip-r1,ours,861b67025c8bb5da,skip,,40,16,8,5.0,True,False,,,,,24.7,231.1,5.16,1.48,30.0,50.0,15.0,40,32.0,50.0,0,0
+Local matrix: stock vs 0005,stock-r1,stock,,,,40,16,8,5.0,True,False,,,,,23.9,2112.1,52.2,,30.0,149.0,6.0,40,331.0,386.0,0,0
+Local matrix: stock vs 0005,skip-r2,ours,861b67025c8bb5da,skip,,40,16,8,5.0,True,False,,,,,24.7,227.1,5.06,1.34,30.0,49.0,13.0,40,27.0,51.0,0,0
+Local matrix: stock vs 0005,stock-r2,stock,,,,40,16,8,5.0,True,False,,,,,23.9,2114.2,52.26,,30.0,252.0,7.0,40,341.0,391.0,0,0
+Local matrix: stock vs 0005,stock-r3,stock,,,,40,16,8,5.0,True,False,,,,,24.4,2122.4,52.45,,29.9,251.0,7.0,40,338.0,393.0,0,0
+Local matrix: stock vs 0005,skip-r3,ours,861b67025c8bb5da,skip,,40,16,8,5.0,True,False,,,,,24.4,231.4,5.17,1.46,30.0,46.0,14.0,40,52.0,80.0,0,0
+Constant-stall leak probe,leak-drr-skip,ours,861b67025c8bb5da,skip,,8,16,4,0.0,True,False,,,,,28.2,97.9,8.71,1.48,30.0,71.0,50.0,8,291.0,346.0,0,0
+Constant-stall leak probe,leak-0006-drr-skip,ours,87ba8c36d1d9b8f7,skip,,8,16,4,0.0,True,False,,,,,28.6,33.5,0.6,1.51,30.0,69.0,49.0,8,360.0,450.0,0,0
+Exploratory and smoke runs,smoke-stock,stock,,,,4,16,4,5.0,True,False,,,,,23.4,234.7,52.82,,29.9,153.0,8.0,4,327.0,362.0,0,0
+Exploratory and smoke runs,smoke-ours-latest,ours,861b67025c8bb5da,latest,,4,16,4,5.0,True,False,,,,,21.8,30.5,2.17,0.33,30.0,64.0,30.0,4,343.0,371.0,0,0
+Exploratory and smoke runs,smoke-ours-skip,ours,861b67025c8bb5da,skip,,4,16,4,5.0,True,False,,,,,24.1,37.0,3.21,1.27,30.0,42.0,8.0,4,30.0,35.0,0,0
+Exploratory and smoke runs,smoke-ours-skip-w16k,ours,861b67025c8bb5da,skip,,4,16,4,5.0,True,False,,,,,23.9,49.2,6.33,1.27,30.0,74.0,39.0,4,40.0,71.0,0,0
+Exploratory and smoke runs,gib-stock,stock,,,,40,16,8,5.0,True,False,,,,,24.0,2098.9,51.87,,30.0,165.0,5.0,40,338.0,421.0,0,0
+Exploratory and smoke runs,gib-ours-skip,ours,861b67025c8bb5da,skip,,40,16,8,5.0,True,False,,,,,24.5,227.0,5.06,1.48,30.0,48.0,14.0,40,42.0,82.0,0,0
