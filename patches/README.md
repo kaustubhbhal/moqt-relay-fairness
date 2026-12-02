@@ -45,3 +45,9 @@ Build the relay and matching fixed client with
 Keep archived results pinned to their recorded patch/build hashes. For the
 pre-fix 0005 patch, use commit `21a42d846de12efe2660b1437caefaadb62bc1ed`
 (patch SHA-256 `10e32ac178f388cb3e032f807e855960f5740efbce670335a196520ba2fee730`).
+
+## Bounded watch wakers
+
+Cumulative `0006-bounded-watch-wakers.patch` is 0005 plus one change in `moq-transport/src/watch/state.rs`. Apply it alone to the pinned upstream revision. The watch state deduplicated waiting tasks with `Waker::will_wake`, which also compares vtable addresses. A generic waker vtable can be duplicated across codegen units, so a clone of the same task's waker failed that comparison and every poll appended another waker. The list drains only when the state changes. A stalled subscription under `skip` expires work every 145 ms without ever opening a stream, so its forwarder kept polling unchanged state: about 45 KiB/s of growth per stalled 16-track viewer. A non-null data pointer now identifies the task. The [out-of-memory guide](../docs/relay-out-of-memory.md#our-relay-leaked-while-viewers-were-stalled) has the heap evidence and before/after measurements.
+
+Build with `python3 scripts/build_variant.py --patch patches/0006-bounded-watch-wakers.patch --build-client`. Archived 0005 results stay pinned to their recorded patch hashes.

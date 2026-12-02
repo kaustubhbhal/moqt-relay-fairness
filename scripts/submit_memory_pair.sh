@@ -7,7 +7,8 @@
 # calibration and 2G for the out-of-memory comparison. It overrides the
 # job script's --mem on every node, so check that the publisher and generator
 # peaks in their memory.jsonl stay well below it. Run from the repository root
-# after building as in docs/pace-ice.md section 2 (.local/ice-0005.json).
+# after building as in docs/relay-out-of-memory.md (stock plus .local/ice-0006.json;
+# set MEM_OURS_MANIFEST to compare another cumulative patch, e.g. .local/ice-0005.json).
 #
 # Workload knobs (environment, defaults in brackets): MEM_STALLED [64] viewers
 # that each watch every track and then stop reading, MEM_HEALTHY [8] viewers on
@@ -23,13 +24,14 @@ stagger=${MEM_STAGGER:-5} resume=${MEM_RESUME:-15}
 stall_after=3
 stall_for=$(python3 -c "import sys; print(float(sys.argv[1]) * (int(sys.argv[2]) - 1) + 15)" "$stagger" "$stalled")
 duration=$(python3 -c "import sys; print(3 + float(sys.argv[1]) + int(sys.argv[2]))" "$stall_for" "$resume")
-test -r .local/ice-0005.json || { echo "build first: docs/pace-ice.md section 2" >&2; exit 1; }
+ours_manifest=${MEM_OURS_MANIFEST:-.local/ice-0006.json}
+test -r "$ours_manifest" || { echo "build first: missing $ours_manifest" >&2; exit 1; }
 pair_dir=$(mktemp -d "$PWD/results/mem-${label}-r${repeat}.XXXXXX")
 echo "Pair directory: $pair_dir"
 (
   for key in ${!MOQT_@}; do unset "$key"; done
   manifest_value() {
-    python3 -c 'import json, sys; print(json.load(open(".local/ice-0005.json"))[sys.argv[1]])' "$1"
+    python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])' "$ours_manifest" "$1"
   }
   export MOQT_LOAD_BINARY; MOQT_LOAD_BINARY=$(manifest_value client_binary)
   export MOQT_FRAME_FILE="$PWD/fixtures/live-frames.bin"
@@ -43,9 +45,9 @@ echo "Pair directory: $pair_dir"
   ours_binary=$(manifest_value binary)
   manifest=$(manifest_value manifest_path)
   test -x "$MOQT_LOAD_BINARY" && test -x "$stock_binary" && test -x "$ours_binary"
-  python3 - "$pair_dir/settings.json" "$memory" "$action" <<'PY'
+  python3 - "$pair_dir/settings.json" "$memory" "$action" "$ours_manifest" <<'PY'
 import json, os, sys
-json.dump({"memory_per_node": sys.argv[2], "ours_action": sys.argv[3],
+json.dump({"memory_per_node": sys.argv[2], "ours_action": sys.argv[3], "ours_manifest": sys.argv[4],
            **{k: v for k, v in os.environ.items() if k.startswith("MOQT_")}},
           open(sys.argv[1], "w"), indent=1)
 PY
