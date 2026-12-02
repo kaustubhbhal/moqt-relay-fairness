@@ -36,6 +36,6 @@ echo
 echo "Built:"
 echo "  stock: .local/ice-stock/release/moq-relay-ietf"
 for name in 0005 0001; do
-  python3 -c 'import json,sys; m=json.load(open(sys.argv[1])); print(f"  {sys.argv[2]}: {m[\"binary\"]}  patch {m[\"patch_sha256\"][:12]}")' \
+  python3 -c 'import json,sys; m=json.load(open(sys.argv[1])); print("  %s: %s  patch %s" % (sys.argv[2], m["binary"], m["patch_sha256"][:12]))' \
     ".local/ice-$name.json" "$name"
 done
