@@ -1,6 +1,6 @@
 # Making the relay run out of memory
 
-Report II feedback asked for an experiment where memory is the bottleneck, beyond toy examples, and whether the relay can actually run out of memory with realistic specs. This experiment does that. Viewers that stop reading at different moments make the stock relay grow by about 52 MiB each. Locally, 40 of them took stock to 2.1 GiB; under a 2 GiB limit on PACE that is the point where it should be killed, taking every viewer with it. Our relay served the same 40 viewers at 227 MiB with under 2 MiB of stored media, and returned each stalled viewer to live video within 82 ms.
+Report II feedback asked for an experiment where memory is the bottleneck, beyond toy examples, and whether the relay can actually run out of memory with realistic specs. This experiment does that. Viewers that stop reading at different moments make the stock relay grow by about 52 MiB each. In three local repeats, 40 of them took stock to 2.1 GiB; under a 2 GiB limit on PACE that is the point where it should be killed, taking every viewer with it. Our relay served the same 40 viewers at 227–231 MiB with under 2 MiB of stored media, and returned each stalled viewer to live video within 80 ms.
 
 ## Why stock grows: 128 subgroups per stalled subscription
 
@@ -13,7 +13,7 @@ Two consequences decide the workload:
 
 At 4 Mbit/s a 128-picture window is 2.03 MiB of payload per track. We measured about 3.2 MiB of relay RSS per stalled track subscription on macOS; allocation around the received chunks adds the rest. A viewer watching 16 tracks therefore costs stock about 52 MiB. 1,024 stalled subscriptions — 64 viewers × 16 tracks — need about 3.3 GiB.
 
-Our relay with `skip` (patch 0005) resets a subgroup whose forwarding has taken longer than 145 ms and keeps the subscription, so a stalled viewer pins only the last few pictures per track. The 16 MiB global and per-session budgets bound the stored media it retains, though not every other allocation (see the results).
+Our relay with `skip` (patches 0005 and 0006) resets a subgroup whose forwarding has taken longer than 145 ms and keeps the subscription, so a stalled viewer pins only the last few pictures per track. The 16 MiB global and per-session budgets bound the stored media it retains, though not every other allocation. 0005 also leaked while viewers were stalled; 0006 fixes that (see [below](#our-relay-leaked-while-viewers-were-stalled)).
 
 ## Workload
 
@@ -23,30 +23,48 @@ Both relays use the same client binary and settings: 16 tracks at 4 Mbit/s and 3
 
 ## Local results (Apple M2 Max, 32 GiB, no memory limit)
 
-Forty stalled viewers each watched all 16 tracks and joined 5 s apart, so all 40 were paused together from 198 s until the first resumed at 203 s. Eight healthy viewers watched track 0 for the first 215 s. These are single exploratory runs executed in sequence on one host, not a randomized repeated matrix.
+Forty stalled viewers each watched all 16 tracks and joined 5 s apart, so all 40 were paused together from 198 s until the first resumed at 213 s. Eight healthy viewers watched track 0 for 225 s. Each relay ran three times, in a seeded shuffled order on one host; every run completed. The table gives the median and, in parentheses, the range across the three runs.
 
-![Stock relay memory rises by one 128-picture window per stalled viewer to 2.1 GiB; ours rises to 227 MiB. Healthy viewers keep 30 fresh frames/s on both.](figures/relay-out-of-memory-local.png)
+![Stock relay memory rises by one 128-picture window per stalled viewer to 2.1 GiB; ours rises to about 230 MiB. Healthy viewers keep 30 fresh frames/s on both.](figures/relay-out-of-memory-local.png)
 
-| 40 stalled 16-track viewers, 8 healthy | Stock | Ours (`skip`) |
+| 40 stalled 16-track viewers, 8 healthy | Stock | Ours (0005, `skip`) |
 | --- | ---: | ---: |
-| Relay RSS at start → peak | 24 → **2,099 MiB** | 24 → **227 MiB** |
-| RSS growth per stalled viewer | 51.9 MiB | 5.1 MiB |
-| Peak stored media (our counter; stock has none) | — | 1.5 MiB |
-| Healthy viewers: lowest fresh frames/s, longest gap | 30.0, 165 ms | 30.0, 48 ms |
-| Stalled viewers back to fresh media after resuming | 40/40, median 339 ms, worst 421 ms | 40/40, median 42 ms, worst 82 ms |
-| Client errors, ended subscriptions | 0, 0 | 0, 0 |
+| Relay RSS at start → peak | 24 → **2,114 MiB** (2,112–2,122) | 25 → **231 MiB** (227–231) |
+| RSS growth per stalled viewer | 52.3 MiB (52.2–52.4) | 5.2 MiB (5.1–5.2) |
+| Peak stored media (our counter; stock has none) | — | 1.5 MiB (1.3–1.5) |
+| Healthy viewers: lowest fresh frames/s | 30.0 (29.9–30.0) | 30.0 (30.0–30.0) |
+| Healthy viewers: longest gap between fresh frames | 251 ms (149–252) | 49 ms (46–50) |
+| Stalled viewers back to fresh media: median viewer | 338 ms (331–341) | 32 ms (27–52) |
+| Stalled viewers back to fresh media: slowest viewer | 391 ms (386–393) | 51 ms (50–80) |
+| Stalled viewers recovered, client errors, ended subscriptions | 40/40, 0, 0 in every run | 40/40, 0, 0 in every run |
 
-Stock's growth tracks the model: 640 stalled subscriptions × 128 pictures × 16,666 bytes is 1,302 MiB of pinned payload, and RSS grew 2,075 MiB. Stock never returns the memory: RSS stays at its peak after every viewer resumes. The subscriber generator peaked at 103 MiB, so on PACE a per-node limit binds the relay, not the viewers' host.
+Stock's growth tracks the model: 640 stalled subscriptions × 128 pictures × 16,666 bytes is 1,302 MiB of pinned payload, and RSS grew about 2,090 MiB. Stock never returns the memory: RSS stays at its peak after every viewer resumes. Resuming costs healthy viewers too: in every stock run their longest gap fell at 218 s, the moment the second stalled viewer resumed and stock began sending it 2,048 pinned, stale pictures. Our relay showed no such spike. The subscriber generator peaked at 106–112 MiB and the publisher at 29–31 MiB, so on PACE a per-node limit binds the relay, not the hosts generating load.
 
 Smaller smoke runs with four stalled viewers ([archive](../results/memory/2026-12-01/exploratory/)) compared the two 0005 actions. `latest` held stored media to 0.3 MiB but gave each 16-track viewer only about 3 fresh frames/s per track while it was reading normally, because a session's one forwarding permit waits for each stream's acknowledgment. `skip` delivered 30 frames/s per track and recovered paused viewers in at most 35 ms, so the comparison uses `skip`.
 
-**Our relay's memory is not fully bounded.** Its stored media stayed at 0.25–0.76 MiB throughout, yet RSS rose about 4 MiB per stalled viewer while viewers were paused and did not fall afterwards. A run with a 16 KiB stream window raised the growth to 6.3 MiB per viewer, so it is not simply QUIC send buffers filling their stream credit. RSS kept rising for about 100 s after the stalled count peaked, which points to per-expired-subgroup transport state or allocator retention outside the media budgets. A heap profile is needed to name it. At 5 MiB per stalled 16-track viewer, ours would reach a 2 GiB limit after roughly 400 such viewers, against about 39 for stock.
+### Our relay leaked while viewers were stalled
 
-[Raw runs](../results/memory/2026-12-01/exploratory/) · reproduce with `scripts/run_memory_matrix.py --build-manifest BUILD_JSON --stock-relay STOCK_BINARY`, which repeats this workload in shuffled order and archives with `scripts/archive_results.py`.
+With 0005, stored media stayed at 0.25–0.76 MiB throughout, yet RSS rose about 5 MiB per stalled viewer and did not fall afterwards. A run with a 16 KiB stream window raised the growth to 6.3 MiB per viewer, so it was not QUIC send buffers filling their stream credit. To separate a working set from a leak, we held eight stalled 16-track viewers paused for 180 s at a constant count. RSS climbed linearly from 37 to 96 MiB, about 45 KiB/s per stalled viewer, while stored media stayed flat. Growth stopped when the viewers resumed. At that rate 64 stalled viewers would add 2 GiB in roughly 12 minutes, so our relay would eventually have run out of memory too.
+
+**Cause.** Two macOS heap snapshots a minute apart showed 128 allocations — one per stalled subscription — doubling in place. Their allocation stacks ran through `Vec::push` in `moq_transport::watch::state::StateChanged::poll`, reached from `ObjectForwarder::closed()` in the subgroup forwarding loop. The watch state keeps a list of waiting tasks and deduplicates them with `Waker::will_wake`, which compares the waker's vtable address as well as its data pointer. The executor's waker and the clone stored in the list can carry two copies of the same generic vtable, so the comparison never matched and every poll appended an entry. The list drains only when the state changes. A healthy subscription changes it whenever it opens a stream. A stalled subscription under `skip` never opens one, yet its forwarder loop runs every time work expires, so the list grew without bound. Stock contains the same code but rarely triggers it: its forwarder goes quiet once 128 tasks are blocked.
+
+**Fix.** Patch 0006 is 0005 plus a change to `watch/state.rs`: a non-null waker data pointer identifies the task, so a repeated registration replaces the old entry. Three new unit tests reproduce the unbounded growth (1,000 entries instead of 1) and fail without the change; the full upstream suite (432 `moq-transport` tests) and clippy pass. The same constant-stall probe on 0006 held RSS at 33.2–33.3 MiB for the whole 180 s, against 37–96 MiB on 0005, with the same healthy-viewer delivery and recovery. [Probe runs](../results/memory/2026-12-01/leak-probe/)
+
+Three repeats of the 40-viewer workload with 0006 as our relay are running and will be added here.
+
+[Repeated matrix](../results/memory/2026-12-01/matrix/) · [exploratory and smoke runs](../results/memory/2026-12-01/exploratory/) · reproduce with `scripts/run_memory_matrix.py --build-manifest BUILD_JSON --stock-relay STOCK_BINARY --repeats 3`, then archive with `scripts/archive_results.py MATRIX --out DEST`. The matrix used client source `8ae3eb23caa01fb8`, built from this branch with the post-PR #1 0005 patch (`861b67025c8bb5da`); manifests record both executable hashes.
 
 ## Running it on PACE ICE
 
-Build as in [the PACE guide](pace-ice.md#2-build-stock-our-0005-relay-and-the-shared-workload-binary) from this branch so the load client supports `--stall-stagger`. Then:
+Build as in [the PACE guide](pace-ice.md#2-build-stock-our-0005-relay-and-the-shared-workload-binary) from this branch so the load client supports `--stall-stagger`, and also build 0006, the relay without the stalled-viewer leak:
+
+```bash
+python3 scripts/build_variant.py --patch patches/0006-bounded-watch-wakers.patch \
+  --target-dir .local/ice-0006 --build-client | tee .local/ice-0006-build.log
+sed -n '/^{$/,$p' .local/ice-0006-build.log > .local/ice-0006.json
+```
+
+`submit_memory_pair.sh` uses `.local/ice-0006.json` for our relay and its load client for both relays; set `MEM_OURS_MANIFEST=.local/ice-0005.json` to measure 0005 instead. Then:
 
 **1. Confirm Slurm enforces `--mem`.** Inside one short allocation, allocate more than the limit and check that the step is killed:
 
@@ -81,7 +99,7 @@ Each role writes `memory.jsonl` directly to shared storage once a second: proces
 
 - Supported locally: stock's memory grows with the number of distinct stalled subscriptions, at a measured rate, to GiB scale. Our relay bounds stored media and grows about a tenth as fast, while returning stalled viewers to live media on their original subscriptions.
 - Pending PACE: that a configured relay limit kills stock and every viewer loses service, while ours stays under the same limit.
-- Not supported: that our relay's total memory is bounded. Its budgets cover stored media only; the residual growth above is unexplained.
+- Not supported: that our relay's total memory is bounded. Its budgets cover stored media only. 0005 leaked while viewers were stalled; 0006 removes that leak and held RSS flat in a 180 s probe, but connection, task and QUIC state still grow with the number of sessions.
 - The limit is a Slurm per-node allocation, not the machine's physical RAM. The same arithmetic scales: a 64 GiB relay holds about 20,000 stalled subscriptions on stock.
 - RSS includes allocator and QUIC state beyond media payload. Stock exposes no payload counter; our `moq_relay_stored_payload_bytes` covers our relay only.
 - Viewers that stall together share pinned media, so the stagger matters. Real stalls arrive at independent times, which is the case modeled here.

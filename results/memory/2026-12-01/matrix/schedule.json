@@ -1,0 +1,80 @@
+{
+  "seed": 4255,
+  "workload": [
+    "--clients",
+    "48",
+    "--stall-clients",
+    "40",
+    "--tracks",
+    "16",
+    "--extra-track-clients",
+    "40",
+    "--stall-stagger",
+    "5",
+    "--stall-after",
+    "3",
+    "--stall-for",
+    "210",
+    "--duration",
+    "225",
+    "--frame-file",
+    "/Users/Rk/Downloads/School/2026-Fall/networking-2/moqt-relay-fairness/fixtures/live-frames.bin",
+    "--frame-subgroups",
+    "--group-frames",
+    "30",
+    "--bitrate",
+    "4000000",
+    "--fps",
+    "30",
+    "--receive-window",
+    "262144",
+    "--stream-receive-window",
+    "65536",
+    "--max-uni-streams",
+    "64",
+    "--delivery-timeout-ms",
+    "150",
+    "--allow-subgroup-reset",
+    "--allow-policy-termination",
+    "--load-binary",
+    "/Users/Rk/Downloads/School/2026-Fall/networking-2/moqt-relay-fairness/.local/relay-variants/861b67025c8bb5da/clients/8ae3eb23caa01fb8/moqt-load"
+  ],
+  "runs": [
+    {
+      "repeat": 1,
+      "relay": "skip",
+      "directory": "skip-r1",
+      "exit_code": 0
+    },
+    {
+      "repeat": 1,
+      "relay": "stock",
+      "directory": "stock-r1",
+      "exit_code": 0
+    },
+    {
+      "repeat": 2,
+      "relay": "skip",
+      "directory": "skip-r2",
+      "exit_code": 0
+    },
+    {
+      "repeat": 2,
+      "relay": "stock",
+      "directory": "stock-r2",
+      "exit_code": 0
+    },
+    {
+      "repeat": 3,
+      "relay": "stock",
+      "directory": "stock-r3",
+      "exit_code": 0
+    },
+    {
+      "repeat": 3,
+      "relay": "skip",
+      "directory": "skip-r3",
+      "exit_code": 0
+    }
+  ]
+}
